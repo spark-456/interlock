@@ -69,10 +69,8 @@ async fn events(
         let mut done = false;
         for mut ev in history {
             // Older stored recordings retained their original trigger.
-            if replay {
-                if let il_core::RunEventKind::RunStarted { trigger, .. } = &mut ev.kind {
-                    *trigger = "replay".into();
-                }
+            if let (true, il_core::RunEventKind::RunStarted { trigger, .. }) = (replay, &mut ev.kind) {
+                *trigger = "replay".into();
             }
             last = ev.seq;
             done |= is_terminal(&ev);
