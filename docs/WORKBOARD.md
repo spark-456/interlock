@@ -103,6 +103,7 @@ Owner names: `claude-a`, `claude-b`, `codex-1`, `codex-2`, `human` (add more as 
 | 92 | Q39 | Generic OpenAI-compatible model provider (`provider = "openai"`, `OPENAI_API_KEY`, any `base_url`), so self-hosted bundles can run on OpenAI, Azure or the user's own model server | P1 | — | claimed | codex-2 | t/Q39-openai | 2026-12-12 22:47 | Follow-up from Q36 |
 | 93 | Q40 | Onboarding tour: steps after the flows list stay on one screen in a workspace with no AI app | P1 | — | done | claude-a | t/Q40-tour-sample | 2026-10-30 17:48 | [#114](https://github.com/spark-456/interlock/pull/114): a workspace with no AI app gets the sample app when the tour starts, so all 15 steps open their own screen |
 | 94 | Q41 | Account menu (Profile, Settings, Sign in/out) on the sidebar, and a Profile page with name, email, picture and sign-in method | P1 | — | done | claude-a | t/Q41-profile | 2026-10-30 18:07 | [#115](https://github.com/spark-456/interlock/pull/115): sidebar account menu (Profile, Settings, Sign in/out) and a /profile page with name, email, picture, sign-out and account deletion |
+| 95 | Q42 | Social automation with approval, copyable post previews and end-to-end coverage | P1 | C03, W03 | claimed | codex-1 | t/Q42-social | 2026-12-12 22:47 | User priority. Owns social templates, run previews, social dry runs and integration tests. |
 
 ## Waiting on the owner
 
