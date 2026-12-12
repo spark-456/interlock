@@ -4,9 +4,16 @@ use il_sdk::services::FileStore;
 use il_sdk::testkit::NodeHarness;
 use tokio::process::Command;
 
-async fn tiny_video() -> Option<Vec<u8>> {
+async fn has_ffmpeg() -> bool {
     if Command::new("ffmpeg").arg("-version").output().await.is_err() {
         eprintln!("M01 media fixture test skipped: ffmpeg is unavailable");
+        return false;
+    }
+    true
+}
+
+async fn tiny_video() -> Option<Vec<u8>> {
+    if !has_ffmpeg().await {
         return None;
     }
     let path = super::ffmpeg::output_path("mp4");
@@ -34,6 +41,62 @@ async fn tiny_video() -> Option<Vec<u8>> {
     let bytes = tokio::fs::read(&path).await.expect("fixture bytes");
     tokio::fs::remove_file(&path).await.expect("remove fixture");
     Some(bytes)
+}
+
+const RECORDED: &[u8] = include_bytes!("../gen/fixtures/clip.mp4");
+
+#[tokio::test]
+async fn q44_padded_social_clips_have_exact_display_dimensions() {
+    if !has_ffmpeg().await {
+        return;
+    }
+    let (resized, harness) = run(super::resize::MediaResize, json!({"fit":"pad"}), RECORDED, "video").await;
+    for (name, width, height, aspect) in
+        [("clip_9x16", 1080, 1920, "9:16"), ("clip_1x1", 1080, 1080, "1:1"), ("clip_16x9", 1920, 1080, "16:9")]
+    {
+        let path = harness.fakes.files.local_path(&resized.ports["out"][0].files[name].id).await.unwrap();
+        let probe = Command::new("ffprobe")
+            .args(["-v", "error", "-select_streams", "v:0", "-show_streams", "-of", "json"])
+            .arg(&path)
+            .output()
+            .await
+            .unwrap();
+        tokio::fs::remove_file(path).await.unwrap();
+        let info: Value = serde_json::from_slice(&probe.stdout).unwrap();
+        let stream = &info["streams"][0];
+        assert_eq!(stream["width"], width);
+        assert_eq!(stream["height"], height);
+        assert_eq!(stream["sample_aspect_ratio"], "1:1", "{name}");
+        assert_eq!(stream["display_aspect_ratio"], aspect, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn q44_captions_fit_even_the_single_frame_recorded_promo() {
+    if !has_ffmpeg().await {
+        return;
+    }
+    let settings = json!({"text": "100% ready: launch! WWWWWWWWWWWWWWWWWWWWWWWWW"});
+    let (out, harness) = run(super::captions::MediaCaptions, settings, RECORDED, "video").await;
+    let path = harness.fakes.files.local_path(&out.ports["out"][0].files["captioned"].id).await.unwrap();
+    let decoded = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&path)
+        .args(["-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"])
+        .output()
+        .await
+        .unwrap();
+    tokio::fs::remove_file(path).await.unwrap();
+    // The fixture is solid blue (dark in luma). Bright pixels are the burned-in letters.
+    assert!(decoded.status.success());
+    assert_eq!(decoded.stdout.len() % (160 * 90), 0);
+    let frames: Vec<_> = decoded.stdout.chunks(160 * 90).collect();
+    assert!(frames.len() > 1, "long text on a 1 fps clip needs timed frames");
+    for frame in &frames {
+        assert!(frame.iter().any(|&pixel| pixel > 150), "empty caption");
+        assert!(frame.chunks(160).all(|row| row[0] < 100 && row[159] < 100), "clipped caption");
+    }
+    assert!(frames.first() != frames.last(), "timed captions never changed");
 }
 
 async fn run<N: NodeExecutor>(
