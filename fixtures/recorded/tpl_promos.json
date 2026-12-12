@@ -718,21 +718,36 @@
         {
           "json": {
             "title": "Larkspur Linen Tote",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "instagram",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Larkspur Linen Tote. A sturdy everyday tote in washed linen. #larkspur","media":{"id":"file_v_prd_tote","mime":"video/mp4","bytes":1200000,"name":"prd_tote.mp4","previewUrl":"/media/prd_tote.mp4"},"options":{"coverAtSec":1}}
+              }
           },
           "files": {}
         },
         {
           "json": {
             "title": "Fieldnote Ceramic Mug",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "instagram",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Fieldnote Ceramic Mug. Hand-glazed stoneware, 350 ml. #larkspur","media":{"id":"file_v_prd_mug","mime":"video/mp4","bytes":1200000,"name":"prd_mug.mp4","previewUrl":"/media/prd_mug.mp4"},"options":{"coverAtSec":1}}
+              }
           },
           "files": {}
         },
         {
           "json": {
             "title": "Meadow Soy Candle",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "instagram",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Meadow Soy Candle. Wildflower scent, 40-hour burn. #larkspur","media":{"id":"file_v_prd_candle","mime":"video/mp4","bytes":1200000,"name":"prd_candle.mp4","previewUrl":"/media/prd_candle.mp4"},"options":{"coverAtSec":1}}
+              }
           },
           "files": {}
         }
@@ -772,21 +787,36 @@
         {
           "json": {
             "title": "Larkspur Linen Tote",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "tiktok",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Larkspur Linen Tote. A sturdy everyday tote in washed linen. #larkspur","media":{"id":"file_v_prd_tote","mime":"video/mp4","bytes":1200000,"name":"prd_tote.mp4","previewUrl":"/media/prd_tote.mp4"},"options":{"privacy":"public"}}
+              }
           },
           "files": {}
         },
         {
           "json": {
             "title": "Fieldnote Ceramic Mug",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "tiktok",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Fieldnote Ceramic Mug. Hand-glazed stoneware, 350 ml. #larkspur","media":{"id":"file_v_prd_mug","mime":"video/mp4","bytes":1200000,"name":"prd_mug.mp4","previewUrl":"/media/prd_mug.mp4"},"options":{"privacy":"public"}}
+              }
           },
           "files": {}
         },
         {
           "json": {
             "title": "Meadow Soy Candle",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "tiktok",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Meadow Soy Candle. Wildflower scent, 40-hour burn. #larkspur","media":{"id":"file_v_prd_candle","mime":"video/mp4","bytes":1200000,"name":"prd_candle.mp4","previewUrl":"/media/prd_candle.mp4"},"options":{"privacy":"public"}}
+              }
           },
           "files": {}
         }
@@ -826,21 +856,36 @@
         {
           "json": {
             "title": "Larkspur Linen Tote",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "linkedin",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Larkspur Linen Tote. A sturdy everyday tote in washed linen. #larkspur","media":{"id":"file_v_prd_tote","mime":"video/mp4","bytes":1200000,"name":"prd_tote.mp4","previewUrl":"/media/prd_tote.mp4"},"options":{"visibility":"public"}}
+              }
           },
           "files": {}
         },
         {
           "json": {
             "title": "Fieldnote Ceramic Mug",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "linkedin",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Fieldnote Ceramic Mug. Hand-glazed stoneware, 350 ml. #larkspur","media":{"id":"file_v_prd_mug","mime":"video/mp4","bytes":1200000,"name":"prd_mug.mp4","previewUrl":"/media/prd_mug.mp4"},"options":{"visibility":"public"}}
+              }
           },
           "files": {}
         },
         {
           "json": {
             "title": "Meadow Soy Candle",
-            "status": "dry-run"
+            "status": "dry-run",
+              "dryRun": {
+                "status": "dryRun", "platform": "linkedin",
+                "note": "Needs platform approval to post",
+                "preview": {"text":"New this week: the Meadow Soy Candle. Wildflower scent, 40-hour burn. #larkspur","media":{"id":"file_v_prd_candle","mime":"video/mp4","bytes":1200000,"name":"prd_candle.mp4","previewUrl":"/media/prd_candle.mp4"},"options":{"visibility":"public"}}
+              }
           },
           "files": {}
         }
