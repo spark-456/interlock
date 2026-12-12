@@ -1,6 +1,6 @@
 # Interlock configuration. Copy to config/interlock.toml (git-ignored).
 # Every module reads only its own section. Secrets NEVER go here: they come from env
-# (NEBIUS_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, TAVILY_API_KEY, IL_MASTER_KEY, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET,
+# (NEBIUS_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, TAVILY_API_KEY, IL_MASTER_KEY, GITHUB_CLIENT_SECRET, GOOGLE_CLIENT_SECRET,
 # SLACK_CLIENT_SECRET, media provider keys). Env overrides: IL_HOST, IL_PORT, IL_CONFIG, IL_PROVIDERS.
 
 [server]
@@ -21,10 +21,27 @@ client_id = ""          # secret: GITHUB_CLIENT_SECRET
 [auth.google]
 client_id = ""          # or GOOGLE_CLIENT_ID (shared with Gmail/Drive connections); secret: GOOGLE_CLIENT_SECRET
 
+# For OpenAI-compatible chat, replace the entire models section (including request,
+# prices and fallbacks) with this example and set OPENAI_API_KEY in the environment.
+# Choose IDs from your endpoint and verify its rates before enabling paid calls.
+# [models]
+# provider = "openai"
+# base_url = "https://api.openai.com/v1/"   # optional, use the API root for a custom server
+# [models.roles]
+# architect = "gpt-4.1"
+# agent = "gpt-4.1"
+# fast = "gpt-4.1-mini"
+# embed = "text-embedding-3-small"
+# transcribe = "whisper-1"
+# [models.prices]  # example USD per 1M input and output tokens
+# architect = [2.0, 8.0]
+# agent = [2.0, 8.0]
+# fast = [0.4, 1.6]
+
 [models]
 # Nebius Token Factory, OpenAI-compatible. Key: NEBIUS_API_KEY.
 provider = "tokenfactory"
-base_url = "https://api.tokenfactory.nebius.com/v1/"
+# base_url = "https://api.tokenfactory.nebius.com/v1/"   # provider default
 # Role → model id, checked against `GET /v1/models` on 2026-10-30 (the server re-checks at startup).
 # Nemotron-3_5-Lightning is listed but didn't answer, so `fast` uses Nano.
 [models.roles]

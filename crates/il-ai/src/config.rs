@@ -10,7 +10,7 @@ use serde_json::Value;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct GatewayConfig {
-    /// Registered provider name (`tokenfactory`, `fake`).
+    /// Registered provider name, for example `tokenfactory` or `openai`.
     pub provider: String,
     pub base_url: String,
     pub roles: Roles,
@@ -57,7 +57,7 @@ pub struct Roles {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Fallback {
-    /// Registered provider name (`groq`, `openrouter`).
+    /// Registered provider name, for example `groq`, `openrouter` or `openai`.
     pub provider: String,
     /// Empty for the provider's default.
     pub base_url: String,
