@@ -137,21 +137,24 @@ pub fn make(
 ) -> Result<Arc<dyn ModelProvider>, ModelError> {
     let base_url = config.get("base_url").and_then(Value::as_str).filter(|u| !u.is_empty()).unwrap_or(default_base_url);
     // A base URL is a path prefix. Query strings and embedded credentials could leak into request errors.
+    let https_only = name == "openai";
     if !reqwest::Url::parse(base_url).is_ok_and(|url| {
-        matches!(url.scheme(), "http" | "https")
+        (url.scheme() == "https" || (!https_only && url.scheme() == "http"))
             && url.username().is_empty()
             && url.password().is_none()
             && url.query().is_none()
             && url.fragment().is_none()
     }) {
+        let scheme = if https_only { "HTTPS" } else { "HTTP(S)" };
         return Err(ModelError::Config(format!(
-            "{name} base_url must be an HTTP(S) API root without credentials, query or fragment"
+            "{name} base_url must be an {scheme} API root without credentials, query or fragment"
         )));
     }
     let api_key = std::env::var(key_env)
         .ok()
         .filter(|key| !key.trim().is_empty())
         .ok_or_else(|| ModelError::Config(format!("set {key_env}")))?;
-    let http = SafeHttp::new().map_err(|e| ModelError::Config(e.to_string()))?;
+    let http = if https_only { SafeHttp::https_only() } else { SafeHttp::new() }
+        .map_err(|e| ModelError::Config(e.to_string()))?;
     Ok(Arc::new(OpenAiCompat::new(name, key_env, http, base_url, api_key)))
 }

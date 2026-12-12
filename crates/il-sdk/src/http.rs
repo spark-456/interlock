@@ -36,16 +36,22 @@ impl std::fmt::Debug for SafeHttp {
 impl SafeHttp {
     /// The production client.
     pub fn new() -> Result<Self, HttpError> {
-        Self::build(false)
+        Self::build(reqwest::Client::builder(), false)
+    }
+
+    /// The production client restricted to HTTPS, including on redirects.
+    pub fn https_only() -> Result<Self, HttpError> {
+        Self::build(reqwest::Client::builder().https_only(true), false)
     }
 
     /// A client that allows loopback/private hosts, for tests against local mock servers only.
     pub fn permissive_for_tests() -> Self {
-        Self::build(true).unwrap_or_else(|_| Self { client: reqwest::Client::new(), allow_private: true })
+        Self::build(reqwest::Client::builder(), true)
+            .unwrap_or_else(|_| Self { client: reqwest::Client::new(), allow_private: true })
     }
 
-    fn build(allow_private: bool) -> Result<Self, HttpError> {
-        let mut builder = reqwest::Client::builder()
+    fn build(builder: reqwest::ClientBuilder, allow_private: bool) -> Result<Self, HttpError> {
+        let mut builder = builder
             .user_agent(concat!("Interlock/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(120))
@@ -218,6 +224,14 @@ mod tests {
     #[test]
     fn permissive_client_allows_loopback() {
         assert!(SafeHttp::permissive_for_tests().get("http://127.0.0.1:1/").is_ok());
+    }
+
+    #[tokio::test]
+    async fn q39_https_only_keeps_internal_ranges_blocked_and_refuses_plaintext_before_connecting() {
+        let http = SafeHttp::https_only().unwrap();
+        assert!(matches!(http.get("https://localhost/"), Err(HttpError::Blocked(_))));
+        let err = http.get("http://example.invalid/").unwrap().send().await.unwrap_err();
+        assert!(err.is_builder());
     }
 
     #[tokio::test]

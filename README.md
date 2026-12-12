@@ -126,8 +126,10 @@ No keys at all? `pnpm -C web dev` with `VITE_FIXTURES=1` runs the whole UI on re
 ### Use an OpenAI-compatible model server
 
 1. In `config/interlock.toml`, replace the entire models section, including the Nebius request options, prices and fallbacks, with the commented OpenAI example in [the sample config](config/interlock.example.toml). Choose IDs available on your endpoint and set per-role prices for spend tracking. Rebuild existing knowledge indexes if you change embedding models.
-2. Omit `base_url` for [OpenAI](https://developers.openai.com/api/docs/quickstart), or set it to the trusted API root that accepts bearer authentication and Chat Completions. For [Azure v1](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle), use `https://YOUR-RESOURCE.openai.azure.com/openai/v1/` and deployment names as model IDs. Use HTTPS. Interlock blocks loopback and private destinations.
+2. Remove any old Nebius `base_url`. Omit it for [OpenAI](https://developers.openai.com/api/docs/quickstart), or set it to a trusted HTTPS root that accepts bearer authentication and Chat Completions. For [Azure v1](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle), use `https://YOUR-RESOURCE.openai.azure.com/openai/v1/` and deployment names as model IDs. Interlock blocks loopback and private destinations.
 3. Set `OPENAI_API_KEY` to the key for **that endpoint** and `IL_PROVIDERS=real` in the server environment, then restart. The server checks model IDs at startup if the endpoint supports listing them.
+
+Every `provider = "openai"` entry, including fallbacks, shares `OPENAI_API_KEY`. Only configure endpoints trusted with that same key.
 
 ## 🤖 Use it from Claude Code or Codex
 

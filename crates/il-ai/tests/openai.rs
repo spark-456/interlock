@@ -27,9 +27,14 @@ fn ask() -> ChatRequest {
 }
 
 #[test]
-fn q39_openai_is_registered_and_rejects_credentials_in_the_endpoint() {
+fn q39_openai_is_registered_and_rejects_insecure_endpoints() {
     let factory = il_sdk::registry::providers().find(|p| p.name == "openai").expect("openai registered");
-    for base_url in ["https://user:password@example.com/v1", "https://example.com/v1?key=password", "file:///v1"] {
+    for base_url in [
+        "https://user:password@example.com/v1",
+        "https://example.com/v1?key=password",
+        "file:///v1",
+        "http://example.com/v1",
+    ] {
         let result = (factory.make)(&json!({"base_url": base_url}));
         assert!(
             matches!(result, Err(ModelError::Config(msg)) if msg.contains("base_url") && !msg.contains("password"))
