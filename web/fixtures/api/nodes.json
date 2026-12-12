@@ -1808,6 +1808,12 @@
             "title": "Cc",
             "type": "string"
           },
+          "messageId": {
+            "description": "Omit to reply to the latest message in the thread.",
+            "title": "Reply to this message (optional)",
+            "type": "string",
+            "x-widget": "expression"
+          },
           "threadId": {
             "default": "{{ item.threadId }}",
             "title": "Thread",

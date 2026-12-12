@@ -1,7 +1,6 @@
 //! `app.gmail.reply` — Reply (Gmail).
 //!
-//! T00 stub: the manifest is real (palette, settings form, architect catalog); `execute`
-//! returns `NotImplemented` until task C01 implements it.
+//! A mapped Gmail message ID pins the reply to its sender, even if the thread later changes.
 
 use super::common;
 use il_sdk::prelude::*;
@@ -36,6 +35,12 @@ static MANIFEST: LazyLock<NodeManifest> = LazyLock::new(|| {
                     "default": "{{ item.threadId }}",
                     "x-widget": "expression"
                 },
+                "messageId": {
+                    "type": "string",
+                    "title": "Reply to this message (optional)",
+                    "description": "Omit to reply to the latest message in the thread.",
+                    "x-widget": "expression"
+                },
                 "body": {
                     "type": "string",
                     "title": "Reply",
@@ -66,6 +71,14 @@ impl NodeExecutor for AppGmailReply {
         let thread_id =
             common::id(ctx.settings["threadId"].as_str().ok_or_else(|| NodeError::Failed("missing threadId".into()))?)?;
         let body = ctx.settings["body"].as_str().ok_or_else(|| NodeError::Failed("missing body".into()))?;
+        if body.trim().is_empty() {
+            return Err(NodeError::Failed("Gmail reply cannot be blank".into()));
+        }
+        // A missing expression result must never fall back to a different participant.
+        let target = match ctx.settings.get("messageId") {
+            None => None,
+            Some(id) => Some(common::id(id.as_str().ok_or_else(|| NodeError::Failed("missing messageId".into()))?)?),
+        };
         let url = common::endpoint(ctx, &format!("threads/{thread_id}?format=metadata"));
         let token = common::token(ctx).await?;
         let thread: Value = ctx
@@ -83,9 +96,12 @@ impl NodeExecutor for AppGmailReply {
             .map_err(|e| NodeError::Failed(e.to_string()))?;
         let headers = thread["messages"]
             .as_array()
-            .and_then(|messages| messages.last())
+            .and_then(|messages| match target {
+                Some(id) => messages.iter().find(|message| message["id"] == id),
+                None => messages.last(),
+            })
             .and_then(|message| message["payload"]["headers"].as_array())
-            .ok_or_else(|| NodeError::Failed("Gmail thread has no messages".into()))?;
+            .ok_or_else(|| NodeError::Failed("Gmail reply target unavailable in this thread".into()))?;
         let value = |name: &str| {
             headers
                 .iter()
@@ -129,14 +145,18 @@ mod tests {
         il_sdk::testkit::assert_manifest_valid(&super::AppGmailReply);
     }
 
-    #[tokio::test]
-    async fn c01_gmail_reply_uses_thread_headers() {
+    async fn thread(mut settings: Value) -> (MockServer, NodeHarness<super::AppGmailReply>) {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/gmail/v1/users/me/threads/thread1"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages":[{"payload":{"headers":[
-                {"name":"From","value":"customer@example.com"},{"name":"Subject","value":"Question"},
-                {"name":"Message-ID","value":"<msg@example.com>"}]}}]})))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages":[
+                {"id":"original","payload":{"headers":[
+                    {"name":"From","value":"customer@example.com"},{"name":"Subject","value":"Question"},
+                    {"name":"Message-ID","value":"<original@example.com>"}]}},
+                {"id":"newer","payload":{"headers":[
+                    {"name":"From","value":"other@example.com"},{"name":"Subject","value":"Another question"},
+                    {"name":"Message-ID","value":"<msg@example.com>"}]}}
+            ]})))
             .mount(&server)
             .await;
         Mock::given(method("POST"))
@@ -144,20 +164,53 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"reply1"})))
             .mount(&server)
             .await;
-        let harness = NodeHarness::new(super::AppGmailReply)
-            .settings(json!({"threadId":"thread1","body":"Thanks","_base":server.uri()}))
-            .credential("google", "cred_1");
+        settings["_base"] = json!(server.uri());
+        settings["threadId"] = json!("thread1");
+        let harness = NodeHarness::new(super::AppGmailReply).settings(settings).credential("google", "cred_1");
         harness.fakes.store.add_credential(Credential {
             id: "cred_1".into(),
             app: "google".into(),
             secret: json!({"access_token":"test"}),
             meta: json!({}),
         });
+        (server, harness)
+    }
+
+    async fn sent_message(settings: Value) -> String {
+        let (server, harness) = thread(settings).await;
         assert_eq!(harness.run().await.unwrap().ports["out"][0].json["gmail"]["id"], "reply1");
         let requests = server.received_requests().await.unwrap();
         let send: Value = serde_json::from_slice(&requests[1].body).unwrap();
         assert_eq!(send["threadId"], "thread1");
         let mime = URL_SAFE_NO_PAD.decode(send["raw"].as_str().unwrap()).unwrap();
-        assert!(String::from_utf8_lossy(&mime).contains("In-Reply-To: <msg@example.com>"));
+        String::from_utf8(mime).unwrap()
+    }
+
+    #[tokio::test]
+    async fn c01_gmail_reply_uses_thread_headers() {
+        let mime = sent_message(json!({"body":"Thanks"})).await;
+        assert!(mime.contains("In-Reply-To: <msg@example.com>"));
+    }
+
+    #[tokio::test]
+    async fn q45_reply_stays_with_the_reviewed_message_when_a_new_participant_joins() {
+        let mime = sent_message(json!({"body":"Thanks","messageId":"original"})).await;
+        assert!(mime.contains("To: customer@example.com"));
+        assert!(mime.contains("In-Reply-To: <original@example.com>"));
+        assert!(!mime.contains("other@example.com"));
+    }
+
+    #[tokio::test]
+    async fn q45_reply_never_sends_for_blank_body_or_missing_mapped_message() {
+        for settings in [
+            json!({"body":"{{ item.body }}","messageId":"original"}),
+            json!({"body":"Thanks","messageId":"{{ item.missing }}"}),
+            json!({"body":"Thanks","messageId":""}),
+            json!({"body":"Thanks","messageId":"gone"}),
+        ] {
+            let (server, harness) = thread(settings).await;
+            assert!(harness.input_json(vec![json!({"body":"  \n"})]).run().await.is_err());
+            assert!(server.received_requests().await.unwrap().iter().all(|r| r.method == "GET"));
+        }
     }
 }

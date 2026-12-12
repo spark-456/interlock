@@ -161,7 +161,7 @@
       },
       "group": "g_send",
       "settings": {
-        "condition": "{{ item.label == 'question' and (item.confidence or 0) > 0.8 and item.hits | length > 0 and (item.threadId or '') | trim and (nodes.n_inbox.json.body or '') | trim and (item.body or '') | trim and not (['refund', 'complain', 'money back'] | select('in', (item.subject ~ ' ' ~ nodes.n_inbox.json.body ~ ' ' ~ item.body) | lower)) }}"
+        "condition": "{{ item.label == 'question' and (item.confidence or 0) > 0.8 and item.hits | length > 0 and (item.threadId or '') | trim and (item.messageId or '') | trim and (nodes.n_inbox.json.body or '') | trim and (item.body or '') | trim and not (['refund', 'complain', 'money back'] | select('in', (item.subject ~ ' ' ~ nodes.n_inbox.json.body ~ ' ' ~ item.body) | lower)) }}"
       },
       "credentials": {},
       "disabled": false,
@@ -179,6 +179,7 @@
       "group": "g_send",
       "settings": {
         "body": "{{ item.body }}",
+        "messageId": "{{ nodes.n_inbox.json.messageId }}",
         "threadId": "{{ nodes.n_inbox.json.threadId }}"
       },
       "credentials": {},
@@ -203,7 +204,7 @@
         "slackChannel": "#support",
         "message": "{{ item.body }}",
         "payload": "{{ {'body': item.body} }}",
-        "title": "Review support reply"
+        "title": "Review reply · {{ (item.subject or 'Support request')[:100] | replace('<', '') | replace('>', '') }}"
       },
       "credentials": {},
       "disabled": false,
@@ -221,6 +222,7 @@
       "group": "g_send",
       "settings": {
         "body": "{{ item.body }}",
+        "messageId": "{{ nodes.n_inbox.json.messageId }}",
         "threadId": "{{ nodes.n_inbox.json.threadId }}"
       },
       "credentials": {},

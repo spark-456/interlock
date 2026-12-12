@@ -45,6 +45,7 @@ async fn q45_refund_uses_recorded_policies_and_logs_the_exact_approved_reply() {
     assert_eq!(pending.len(), 1);
     let review = &pending[0];
     assert_eq!(review.channels, ["inapp"]);
+    assert!(review.title.contains("Refund for my annual plan"));
     assert_eq!(review.payload, json!({"body": review.message}));
     let before = store.node_runs(id).await.unwrap();
     let draft = &before.iter().find(|n| n.node_id == "n_draft").unwrap().output["out"][0].json;
@@ -64,6 +65,7 @@ async fn q45_refund_uses_recorded_policies_and_logs_the_exact_approved_reply() {
     edited["body"] = json!(reply);
     // The original trigger still owns the destination and sender for the log.
     edited["threadId"] = json!("unrelated");
+    edited["messageId"] = json!("newer");
     edited["from"] = json!("other@example.com");
     let decision = json!({"decision":"approve","payload":edited});
     post(&app, &format!("/api/approvals/{}/decide", review.id), decision).await;
@@ -71,6 +73,7 @@ async fn q45_refund_uses_recorded_policies_and_logs_the_exact_approved_reply() {
     let steps = store.node_runs(id).await.unwrap();
     let gmail = preview(&steps, "n_reply_approved");
     assert_eq!(gmail["threadId"], "thr_sample");
+    assert_eq!(gmail["messageId"], "msg_sample");
     assert_eq!(gmail["body"], reply);
     let row = &preview(&steps, "n_log")["values"];
     assert_eq!(row["Reply"], reply);
@@ -139,6 +142,7 @@ async fn q45_auto_reply_requires_a_supported_confident_simple_question() {
             assert_eq!(run.status, RunStatus::Succeeded, "{:?}", run.error);
             let steps = fakes.store.node_runs(&run.id).await.unwrap();
             if expected == "n_reply" {
+                assert_eq!(preview(&steps, expected)["messageId"], "msg");
                 assert_eq!(preview(&steps, expected)["body"], "Two days (Delivery).");
                 assert_eq!(preview(&steps, "n_log")["values"]["Reply"], "Two days (Delivery).");
             } else {
