@@ -9,6 +9,10 @@
 import { ApiRequestError } from './client';
 
 const files = import.meta.glob<unknown>('/fixtures/**/*.json', { import: 'default' });
+// In fixture mode, open the actual template when there is no recorded editor scenario for it.
+const templates = import.meta.env.VITE_FIXTURES === '1'
+  ? import.meta.glob<unknown>('../../../../fixtures/templates/tpl_*.json', { import: 'default' })
+  : {};
 
 /** True when the app runs without a backend. */
 export function isFixtureMode(): boolean {
@@ -44,7 +48,12 @@ export async function loadFixture<T>(keys: string[]): Promise<T | undefined> {
 /** Serves a request from fixtures, with a small delay so loading states are visible. A PUT with
  * no fixture echoes its body, as a save would return the saved resource. */
 export async function fixtureRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const data = (await loadFixture<T>(fixtureKeys(method, path))) ?? (method === 'PUT' ? (structuredClone(body) as T) : undefined);
+  const [key = '', ...fallback] = fixtureKeys(method, path);
+  const template = key.match(/^\/fixtures\/api\/(?:templates\/tpl_(\w+)\/use\.post|flows\/flw_(\w+))\.json$/);
+  const source = template && templates[`../../../../fixtures/templates/tpl_${template[1] ?? template[2]}.json`];
+  const data = (await loadFixture<T>([key]))
+    ?? (source ? structuredClone(await source()) as T : await loadFixture<T>(fallback))
+    ?? (method === 'PUT' ? (structuredClone(body) as T) : undefined);
   await new Promise((r) => setTimeout(r, 60));
   if (data === undefined) {
     throw new ApiRequestError(404, 'fixture_missing', `No fixture for ${method} ${path}.`);

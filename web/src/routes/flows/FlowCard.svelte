@@ -49,7 +49,11 @@
     <div>
       <dt>Last run</dt>
       <dd>
-        {#if last}<a href="/flows/{flow.id}/runs/{last.id}">{last.status === 'failed' ? 'Failed' : 'Ran'} {ago(last.startedAt, now)}</a>{:else}Never{/if}
+        {#if last}
+          <a href="/flows/{flow.id}/runs/{last.id}">
+            {#if last.replay}View replay{:else}{last.status === 'failed' ? 'Failed' : 'Ran'} {ago(last.startedAt, now)}{/if}
+          </a>
+        {:else}Never{/if}
       </dd>
     </div>
     <div>
@@ -71,7 +75,7 @@
     </div>
   </dl>
   <footer>
-    <span>Updated {ago(flow.updatedAt, now)}</span>
+    <span>{#if !last?.replay}Updated {ago(flow.updatedAt, now)}{/if}</span>
     <span class="go">
       {#if !flow.active}<a class="try" href="/flows/{flow.id}?test=1" aria-label="Test run {flow.name}"><Icon name="play" size={14} /> Test run</a>{/if}
       <a href={app ? `/flows/${flow.id}/publish` : `/flows/${flow.id}`}>{app ? 'Connect' : 'Open'} <Icon name="arrow-right" size={14} /></a>

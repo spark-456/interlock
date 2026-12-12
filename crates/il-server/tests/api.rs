@@ -251,7 +251,7 @@ async fn approvals_builds_and_stubs_use_the_error_shape() {
 }
 
 #[tokio::test]
-async fn r06_fake_build_selects_a_template_and_emits_ready() {
+async fn q43_r06_offline_build_uses_original_templates_after_copying_and_editing_one() {
     let dir = tempfile::tempdir().unwrap();
     let templates = dir.path().join("templates");
     std::fs::create_dir(&templates).unwrap();
@@ -270,8 +270,25 @@ async fn r06_fake_build_selects_a_template_and_emits_ready() {
     let state =
         build_state(Config::from_value(json!({"server": {"templates_dir": templates.to_str().unwrap()}})).unwrap());
     let app = app(state.clone());
-    let (status, body, _) =
-        call(&app, "POST", "/api/builds", Some(json!({"goal": "Build a support chat agent"})), None).await;
+    let (_, mut copy, _) = call(&app, "POST", "/api/templates/promos/use", None, None).await;
+    let path = format!("/api/flows/{}", copy["id"].as_str().unwrap());
+    copy["name"] = json!("My edited promo");
+    copy["nodes"][0]["settings"] = json!({"privateSetting": "mine"});
+    assert_eq!(call(&app, "PUT", &path, Some(copy), None).await.0, StatusCode::OK);
+
+    let support = offline_build(&app, &state, "Build a support chat agent").await;
+    assert_eq!(support.name, "Support chat");
+    let promo = offline_build(&app, &state, "Make a product promo video").await;
+    assert_eq!(promo.name, "Promo clips");
+    assert_eq!(promo.nodes[0].settings, json!({}));
+    let (_, original, _) = call(&app, "GET", &path, None, None).await;
+    assert_eq!(original["name"], "My edited promo");
+    assert_eq!(original["nodes"][0]["settings"]["privateSetting"], "mine");
+    assert_eq!(state.services.store.list_flows("ws_local").await.unwrap().len(), 3);
+}
+
+async fn offline_build(app: &Router, state: &il_server::AppState, goal: &str) -> il_core::Flow {
+    let (status, body, _) = call(app, "POST", "/api/builds", Some(json!({"goal": goal})), None).await;
     assert_eq!(status, StatusCode::ACCEPTED);
     let build_id = body["buildId"].as_str().unwrap();
     for _ in 0..100 {
@@ -280,10 +297,9 @@ async fn r06_fake_build_selects_a_template_and_emits_ready() {
             match &event.kind {
                 il_core::BuildEventKind::Ready { flow_id } => {
                     let flow = state.services.store.get_flow(flow_id).await.unwrap().unwrap();
-                    assert_eq!(flow.name, "Support chat");
-                    assert_eq!(flow.meta.goal.as_deref(), Some("Build a support chat agent"));
+                    assert_eq!(flow.meta.goal.as_deref(), Some(goal));
                     assert!(events.iter().any(|e| matches!(e.kind, il_core::BuildEventKind::FlowPatch { .. })));
-                    return;
+                    return flow;
                 }
                 il_core::BuildEventKind::Failed { error } => panic!("fake build failed: {error}"),
                 _ => {}
@@ -292,6 +308,47 @@ async fn r06_fake_build_selects_a_template_and_emits_ready() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     panic!("fake build never completed");
+}
+
+#[tokio::test]
+async fn q43_build_after_copy_uses_the_social_webhook_sample_for_review() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/templates");
+    let state = build_state(Config::from_value(json!({"server": {"templates_dir": dir}})).unwrap());
+    let app = app(state.clone());
+    let (status, _, _) = call(&app, "POST", "/api/templates/tpl_support_agent/use", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let flow =
+        offline_build(&app, &state, "Review a social launch announcement from a webhook before posting to Bluesky")
+            .await;
+    assert_eq!(flow.name, "Social launch posts");
+    let pending = state.services.store.list_approvals("ws_local", true).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].flow_id, flow.id);
+    let sample = &flow.node("n_hook").unwrap().settings["sampleItems"][0]["body"]["announcement"];
+    assert!(sample.is_string());
+    assert_eq!(pending[0].payload["post"], *sample);
+    assert_eq!(state.services.store.list_flows("ws_local").await.unwrap().len(), 2);
+    let request = &pending[0];
+    assert_eq!(request.message, "Test run. No post will be sent.");
+    let mut edited = request.payload.clone();
+    edited["post"] = json!("Our updated launch date is Friday.");
+    let decision = json!({"decision":"approve", "payload":edited});
+    let (status, _, _) =
+        call(&app, "POST", &format!("/api/approvals/{}/decide", request.id), Some(decision), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(state.engine.wait(&request.run_id).await, il_core::RunStatus::Succeeded);
+    let steps = state.services.store.node_runs(&request.run_id).await.unwrap();
+    for platform in ["x", "linkedin", "bluesky"] {
+        let step = steps.iter().find(|n| n.node_id == format!("n_{platform}")).unwrap();
+        let data = &step.output["out"][0].json;
+        if platform == "bluesky" {
+            assert!(data["testRun"]["skipped"].is_string());
+            assert_eq!(data["testRun"]["would"]["text"], edited["post"]);
+        } else {
+            assert_eq!(data["dryRun"]["platform"], platform);
+            assert_eq!(data["dryRun"]["preview"]["text"], edited["post"]);
+        }
+    }
 }
 
 #[tokio::test]
@@ -363,7 +420,7 @@ async fn public_endpoints_are_limited_per_ip() {
 }
 
 #[tokio::test]
-async fn offline_builds_seed_the_templates_with_their_recorded_runs() {
+async fn q43_offline_build_and_explicit_copy_keep_their_recorded_runs() {
     let dir = tempfile::tempdir().unwrap();
     let template = json!({
         "id":"template_1", "workspaceId":"template", "version":1,
@@ -383,17 +440,25 @@ async fn offline_builds_seed_the_templates_with_their_recorded_runs() {
     ]);
     std::fs::write(recorded.join("demo.json"), recording.to_string()).unwrap();
     let config = Config::from_value(json!({"server":{"templates_dir":templates.to_str().unwrap()}})).unwrap();
-    let app = app(build_state(config));
-    let (s, _, _) = call(&app, "POST", "/api/builds", Some(json!({"goal": "Say hello"})), None).await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let (_, flows, _) = call(&app, "GET", "/api/flows", None, None).await;
-    let seeded = flows.as_array().unwrap().iter().find(|f| f["name"] == "Sample flow").expect("the template is seeded");
-    // The recorded run comes with it, as a finished replay run of the seeded flow.
-    let path = format!("/api/flows/{}/runs", seeded["id"].as_str().unwrap());
-    let (_, runs, _) = call(&app, "GET", &path, None, None).await;
-    assert_eq!(runs.as_array().unwrap().len(), 1);
-    assert_eq!((runs[0]["status"].as_str(), runs[0]["replay"].as_bool()), (Some("succeeded"), Some(true)));
-    assert_eq!(runs[0]["costUsd"], 0.002);
+    let state = build_state(config);
+    let app = app(state.clone());
+    let built = offline_build(&app, &state, "Say hello").await;
+    assert_eq!(built.name, "Sample flow");
+    let (_, copy, _) = call(&app, "POST", "/api/templates/demo/use", None, None).await;
+    for id in [built.id.as_str(), copy["id"].as_str().unwrap()] {
+        let (_, runs, _) = call(&app, "GET", &format!("/api/flows/{id}/runs"), None, None).await;
+        let replays: Vec<_> = runs.as_array().unwrap().iter().filter(|r| r["replay"] == true).collect();
+        assert_eq!(replays.len(), 1);
+        assert_eq!(replays[0]["status"], "succeeded");
+        assert_eq!(replays[0]["costUsd"], 0.002);
+        let replay_id = replays[0]["id"].as_str().unwrap();
+        let store = &state.services.store;
+        assert_eq!(store.get_run(replay_id).await.unwrap().unwrap().trigger, "replay");
+        let events = store.run_events(replay_id, 0).await.unwrap();
+        assert!(
+            matches!(&events[0].kind, il_core::events::RunEventKind::RunStarted { trigger, .. } if trigger == "replay")
+        );
+    }
 }
 
 #[tokio::test]

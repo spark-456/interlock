@@ -7,7 +7,7 @@
     "type": "run.started",
     "data": {
       "flowId": "flw_promos",
-      "trigger": "trigger.schedule"
+      "trigger": "replay"
     }
   },
   {

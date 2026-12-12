@@ -15,13 +15,13 @@ pub struct Failure {
     pub problem: String,
 }
 
-/// Test-runs `flow_id` with `sample` as the trigger's item. Test runs never post or send for real.
-pub async fn smoke(runner: &dyn FlowRunner, store: &dyn Store, flow_id: &str, sample: &Json) -> Vec<Failure> {
+/// Test-runs `flow_id` with a sample item or the trigger's own samples. Test runs never post or send for real.
+pub async fn smoke(runner: &dyn FlowRunner, store: &dyn Store, flow_id: &str, sample: Option<&Json>) -> Vec<Failure> {
     let req = StartRun {
         flow_id: flow_id.into(),
         version: None,
         trigger: "test".into(),
-        items: vec![Item::json(sample.clone())],
+        items: sample.cloned().map(Item::json).into_iter().collect(),
         trigger_node: None,
         only: None,
     };

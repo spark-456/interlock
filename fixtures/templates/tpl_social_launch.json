@@ -1,0 +1,189 @@
+{
+  "id": "flw_social_launch",
+  "workspaceId": "",
+  "version": 1,
+  "name": "Social launch posts",
+  "kind": "automation",
+  "nodes": [
+    {
+      "id": "n_hook",
+      "type": "trigger.webhook",
+      "typeVersion": 1,
+      "name": "Receive an announcement",
+      "position": { "x": 0, "y": 0 },
+      "group": null,
+      "settings": {
+        "method": "POST",
+        "respond": "immediately",
+        "sampleItems": [
+          {
+            "body": {
+              "announcement": "Our new linen tote launches Friday in sand and slate. See the collection at https://larkspur.example/totes."
+            },
+            "contentType": "application/json"
+          }
+        ]
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": "Send a JSON object with an announcement field to this step’s webhook URL."
+    },
+    {
+      "id": "n_check",
+      "type": "logic.if",
+      "typeVersion": 1,
+      "name": "Has announcement text?",
+      "position": { "x": 304, "y": 0 },
+      "group": null,
+      "settings": {
+        "condition": "{{ item.body.announcement is string and item.body.announcement | trim | length > 0 }}"
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": null
+    },
+    {
+      "id": "n_missing",
+      "type": "logic.stop",
+      "typeVersion": 1,
+      "name": "Missing announcement",
+      "position": { "x": 608, "y": 184 },
+      "group": null,
+      "settings": {
+        "status": "error",
+        "reason": "Send an announcement as a non-empty string in the webhook JSON."
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": null
+    },
+    {
+      "id": "n_draft",
+      "type": "ai.write",
+      "typeVersion": 1,
+      "name": "Draft a launch post",
+      "position": { "x": 608, "y": 0 },
+      "group": null,
+      "settings": {
+        "input": "{{ item.body.announcement }}",
+        "instructions": "Write one clear social post in 260 characters or fewer. Preserve the source link and launch date when provided. Use only the supplied facts. Return the post alone.",
+        "tone": "friendly",
+        "length": "short",
+        "outputField": "post"
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": null
+    },
+    {
+      "id": "n_review",
+      "type": "human.approval",
+      "typeVersion": 1,
+      "name": "Review the post",
+      "position": { "x": 912, "y": 0 },
+      "group": null,
+      "settings": {
+        "channels": [
+          "inapp"
+        ],
+        "title": "Review the Bluesky post and LinkedIn and X previews",
+        "message": "{{ 'Test run. No post will be sent.' if run.trigger == 'test' else 'Approval posts to Bluesky. LinkedIn and X are previews only.' }}",
+        "payload": "{{ item }}",
+        "timeoutHours": 24,
+        "onTimeout": "reject"
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": null
+    },
+    {
+      "id": "n_linkedin",
+      "type": "app.linkedin.post",
+      "typeVersion": 1,
+      "name": "LinkedIn preview",
+      "position": { "x": 1216, "y": -184 },
+      "group": null,
+      "settings": {
+        "text": "{{ item.post }}",
+        "visibility": "public"
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": null
+    },
+    {
+      "id": "n_x",
+      "type": "app.x.post",
+      "typeVersion": 1,
+      "name": "X preview",
+      "position": { "x": 1216, "y": 0 },
+      "group": null,
+      "settings": {
+        "text": "{{ item.post }}"
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": null
+    },
+    {
+      "id": "n_bluesky",
+      "type": "app.bluesky.post",
+      "typeVersion": 1,
+      "name": "Post to Bluesky",
+      "position": { "x": 1216, "y": 184 },
+      "group": null,
+      "settings": {
+        "text": "{{ item.post }}"
+      },
+      "credentials": {},
+      "disabled": false,
+      "notes": "Connect a Bluesky app password in this step before activating. Test runs never publish."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e_hook_check",
+      "from": { "node": "n_hook", "port": "out" },
+      "to": { "node": "n_check", "port": "in" }
+    },
+    {
+      "id": "e_check_missing",
+      "from": { "node": "n_check", "port": "false" },
+      "to": { "node": "n_missing", "port": "in" }
+    },
+    {
+      "id": "e_check_draft",
+      "from": { "node": "n_check", "port": "true" },
+      "to": { "node": "n_draft", "port": "in" }
+    },
+    {
+      "id": "e_draft_review",
+      "from": { "node": "n_draft", "port": "out" },
+      "to": { "node": "n_review", "port": "in" }
+    },
+    {
+      "id": "e_review_linkedin",
+      "from": { "node": "n_review", "port": "approved" },
+      "to": { "node": "n_linkedin", "port": "in" }
+    },
+    {
+      "id": "e_review_x",
+      "from": { "node": "n_review", "port": "approved" },
+      "to": { "node": "n_x", "port": "in" }
+    },
+    {
+      "id": "e_review_bluesky",
+      "from": { "node": "n_review", "port": "approved" },
+      "to": { "node": "n_bluesky", "port": "in" }
+    }
+  ],
+  "groups": [],
+  "settings": {
+    "timezone": "UTC",
+    "spendCapUsdPerRun": null
+  },
+  "meta": {
+    "createdBy": "template",
+    "goal": "Turn a launch announcement from a webhook into a social post. Review it before posting to Bluesky and previewing it for LinkedIn and X."
+  }
+}

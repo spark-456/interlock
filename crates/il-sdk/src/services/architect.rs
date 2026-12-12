@@ -13,6 +13,15 @@ pub enum ArchitectError {
     Failed(String),
 }
 
+/// Pristine source templates for offline builds, separate from editable workspace copies.
+#[async_trait]
+pub trait OfflineTemplates: Send + Sync {
+    /// Selects a template and resolves its sample files for this workspace.
+    async fn select(&self, workspace_id: &str, req: &BuildRequest) -> Result<(String, Flow), String>;
+    /// Associates any sample run with the newly saved flow.
+    async fn import_recording(&self, template_id: &str, flow: &Flow) -> Result<(), String>;
+}
+
 /// Architect operations. Builds run in the background and stream `BuildEvent`s to the store.
 #[async_trait]
 pub trait ArchitectService: Send + Sync {

@@ -279,9 +279,19 @@ async fn a_build_that_cannot_be_repaired_fails_with_the_reason() {
 
 #[tokio::test]
 async fn q15_offline_ask_says_it_needs_the_models() {
+    struct Unused;
+    #[async_trait::async_trait]
+    impl il_sdk::services::architect::OfflineTemplates for Unused {
+        async fn select(&self, _: &str, _: &BuildRequest) -> Result<(String, il_core::Flow), String> {
+            panic!("asking for an edit should not start a build")
+        }
+        async fn import_recording(&self, _: &str, _: &il_core::Flow) -> Result<(), String> {
+            panic!("asking for an edit should not add a recording")
+        }
+    }
     let fakes = FakeServices::default();
     let architect =
-        Architect::new_with_fake_templates(fakes.services(), Arc::new(FakeRunner::default()), catalog(), true);
+        Architect::new(fakes.services(), Arc::new(FakeRunner::default()), catalog()).with_offline_templates(Unused);
     let flow: il_core::Flow = serde_json::from_value(json!({"id": "flw_1", "workspaceId": "ws_1", "version": 1,
         "name": "Help", "kind": "app", "nodes": [], "edges": []}))
     .unwrap();
