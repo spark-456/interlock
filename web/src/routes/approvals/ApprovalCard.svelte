@@ -25,6 +25,7 @@
   const text = $derived(edited ?? original);
   const invalid = $derived.by(() => {
     if (plain?.field === 'post' && !text.trim()) return 'Enter the post text before approving.';
+    if (plain?.field === 'body' && !text.trim()) return 'Enter the message before approving.';
     if (plain) return undefined;
     try {
       JSON.parse(text);

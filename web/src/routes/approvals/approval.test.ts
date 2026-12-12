@@ -34,6 +34,7 @@ describe('approval text', () => {
   });
 
   it('Q45 edits the support draft field used by Gmail and the reply log', () => {
+    expect(editableText({ body: '' })).toEqual({ field: 'body', text: '' });
     const draft = { body: 'Send a photo.' };
     const edit = editableText(draft)!;
     expect(edit).toEqual({ field: 'body', text: draft.body });

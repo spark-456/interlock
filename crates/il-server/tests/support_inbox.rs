@@ -44,7 +44,7 @@ async fn q45_refund_uses_recorded_policies_and_logs_the_exact_approved_reply() {
     let pending = store.list_approvals(flow["workspaceId"].as_str().unwrap(), true).await.unwrap();
     assert_eq!(pending.len(), 1);
     let review = &pending[0];
-    assert!(review.channels.iter().any(|c| c == "inapp"));
+    assert_eq!(review.channels, ["inapp"]);
     assert_eq!(review.payload, json!({"body": review.message}));
     let before = store.node_runs(id).await.unwrap();
     let draft = &before.iter().find(|n| n.node_id == "n_draft").unwrap().output["out"][0].json;
@@ -84,17 +84,19 @@ async fn q45_auto_reply_requires_a_supported_confident_simple_question() {
     let review = &flow.node("n_ask").unwrap().settings;
     assert!(review["channels"].as_array().unwrap().contains(&json!("slack")));
     assert_eq!(review["slackChannel"], "#support");
-    for (label, score, subject, body, grounded, expected) in [
-        ("question", Some(0.95), "Shipping", "When does it arrive?", true, "n_reply"),
-        ("question", Some(0.80), "Shipping", "When does it arrive?", true, "review"),
-        ("question", None, "Shipping", "When does it arrive?", true, "review"),
-        ("question", Some(0.95), "Shipping", "When does it arrive?", false, "review"),
-        ("question", Some(0.99), "Shipping", "  ", true, "review"),
-        ("question", Some(0.99), "REFUND", "Can you help?", true, "review"),
-        ("question", Some(0.99), "Feedback", "This is a complaint.", true, "review"),
-        ("complaint", Some(0.99), "Broken", "The mug arrived cracked.", true, "review"),
-        ("billing", Some(0.99), "Order", "I need my money back.", true, "review"),
-        ("spam", Some(0.99), "Win", "Free prize", true, "n_spam"),
+    let thread = Some("thread");
+    for (label, score, subject, body, thread_id, grounded, expected) in [
+        ("question", Some(0.95), "Shipping", "When does it arrive?", thread, true, "n_reply"),
+        ("question", Some(0.80), "Shipping", "When does it arrive?", thread, true, "review"),
+        ("question", None, "Shipping", "When does it arrive?", thread, true, "review"),
+        ("question", Some(0.95), "Shipping", "When does it arrive?", thread, false, "review"),
+        ("question", Some(0.99), "Shipping", "When does it arrive?", None, true, "review"),
+        ("question", Some(0.99), "Shipping", "  ", thread, true, "review"),
+        ("question", Some(0.99), "REFUND", "Can you help?", thread, true, "review"),
+        ("question", Some(0.99), "Feedback", "This is a complaint.", thread, true, "review"),
+        ("complaint", Some(0.99), "Broken", "The mug arrived cracked.", thread, true, "review"),
+        ("billing", Some(0.99), "Order", "I need my money back.", thread, true, "review"),
+        ("spam", Some(0.99), "Win", "Free prize", thread, true, "n_spam"),
     ] {
         let fakes = FakeServices::default();
         if grounded {
@@ -114,7 +116,7 @@ async fn q45_auto_reply_requires_a_supported_confident_simple_question() {
         fakes.models.push_json(classification).push_text("Two days (Delivery).");
         let engine = il_engine::Engine::new(fakes.services(), Default::default(), Default::default());
         fakes.store.put_flow(&flow).await.unwrap();
-        let item = json!({"subject":subject,"body":body,"threadId":"thread","messageId":"msg","confidence":1});
+        let item = json!({"subject":subject,"body":body,"threadId":thread_id,"messageId":"msg","confidence":1});
         let request = StartRun {
             flow_id: flow.id.clone(),
             trigger: "test".into(),
@@ -125,7 +127,7 @@ async fn q45_auto_reply_requires_a_supported_confident_simple_question() {
         };
         let run = engine.invoke(request).await.unwrap().run;
         if expected == "review" {
-            assert_eq!(run.status, RunStatus::Waiting, "{label} {subject} {score:?} {:?}", run.error);
+            assert_eq!(run.status, RunStatus::Waiting, "{label} {subject} {score:?} {thread_id:?} {:?}", run.error);
             let pending = fakes.store.list_approvals(&flow.workspace_id, true).await.unwrap();
             assert_eq!(pending.len(), 1);
             let reject = ApprovalDecision { decision: Decision::Reject, payload: None, comment: None };
