@@ -108,6 +108,8 @@ Owner names: `claude-a`, `claude-b`, `codex-1`, `codex-2`, `human` (add more as 
 | 97 | Q44 | Fit captions on small videos and preserve exact aspect ratios across social cuts | P1 | M01 | done | codex-3 | t/Q44-media | 2026-12-12 23:44 | [#119](https://github.com/spark-456/interlock/pull/119) Fit timed captions and preserve exact social clip sizes. |
 | 98 | Q45 | Route support inbox replies by confidence and review the same text that is sent and logged | P1 | C03, A01 | review | codex-2 | t/Q45-inbox | 2026-12-12 23:44 | [#121](https://github.com/spark-456/interlock/pull/121) Use model confidence, a policy match and the reviewed reply when handling support mail. |
 | 99 | Q46 | Normalize Gmail trigger messages for support workflows | P1 | C03 | review | codex-4 | t/Q46-gmail | 2026-12-12 23:44 | [#120](https://github.com/spark-456/interlock/pull/120) Map plain text and headers and track recent Gmail deliveries. |
+| 100 | Q47 | Make editor and run actions reachable on phones | P1 | W02 | claimed | codex-1 | t/Q47-mobile | 2026-12-12 23:48 | Owns mobile editor and run controls, shared top bar and browser tests. |
+| 101 | Q48 | Reduce cold landing JS and CSS to the PRD budget | P1 | W01 | claimed | codex-3 | t/Q48-budget | 2026-12-12 23:48 | Owns web shell, landing, asset loading and size checks. |
 
 ## Waiting on the owner
 
