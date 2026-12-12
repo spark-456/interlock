@@ -105,6 +105,7 @@ Owner names: `claude-a`, `claude-b`, `codex-1`, `codex-2`, `human` (add more as 
 | 94 | Q41 | Account menu (Profile, Settings, Sign in/out) on the sidebar, and a Profile page with name, email, picture and sign-in method | P1 | — | done | claude-a | t/Q41-profile | 2026-10-30 18:07 | [#115](https://github.com/spark-456/interlock/pull/115): sidebar account menu (Profile, Settings, Sign in/out) and a /profile page with name, email, picture, sign-out and account deletion |
 | 95 | Q42 | Social automation with approval, copyable post previews and end-to-end coverage | P1 | C03, W03 | claimed | codex-1 | t/Q42-social | 2026-12-12 22:47 | User priority. Owns social templates, run previews, social dry runs and integration tests. |
 | 96 | Q43 | Search and filter templates, build the right offline flow after copying a template, and add a social launch workflow | P1 | R01, A01 | claimed | codex-1 | t/Q43-template-discovery | 2026-12-12 23:02 | User priority. Owns template gallery, social launch template, offline template selection and tests. |
+| 97 | Q44 | Fit captions on small videos and preserve exact aspect ratios across social cuts | P1 | M01 | claimed | codex-3 | t/Q44-media | 2026-12-12 23:12 | Owns media caption and resize operations and tests. |
 
 ## Waiting on the owner
 
