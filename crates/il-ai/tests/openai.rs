@@ -3,7 +3,9 @@
 use futures::StreamExt;
 use il_ai::providers::openai::OpenAiCompat;
 use il_sdk::SafeHttp;
-use il_sdk::services::models::{ChatDelta, ChatMessage, ChatRequest, ModelError, ModelProvider, ToolSpec};
+use il_sdk::services::models::{
+    ChatDelta, ChatMessage, ChatRequest, ModelError, ModelGateway, ModelProvider, ModelRole, ToolSpec,
+};
 use serde_json::json;
 use wiremock::matchers::{body_partial_json, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -22,6 +24,55 @@ async fn provider() -> (MockServer, OpenAiCompat) {
 
 fn ask() -> ChatRequest {
     ChatRequest { messages: vec![ChatMessage::user("invoice 7?")], ..Default::default() }
+}
+
+#[test]
+fn q39_openai_is_registered_and_rejects_credentials_in_the_endpoint() {
+    let factory = il_sdk::registry::providers().find(|p| p.name == "openai").expect("openai registered");
+    for base_url in ["https://user:password@example.com/v1", "https://example.com/v1?key=password", "file:///v1"] {
+        let result = (factory.make)(&json!({"base_url": base_url}));
+        assert!(
+            matches!(result, Err(ModelError::Config(msg)) if msg.contains("base_url") && !msg.contains("password"))
+        );
+    }
+}
+
+#[tokio::test]
+async fn q39_openai_uses_only_its_environment_key_and_honors_fake_mode() {
+    let models = json!({"provider": "openai", "api_key": "ignored", "roles": {"fast": "deployment"}});
+    let real = il_ai::Gateway::from_config(&models, false);
+    if std::env::var("OPENAI_API_KEY").is_ok_and(|k| !k.trim().is_empty()) {
+        assert!(real.is_ok());
+    } else {
+        assert!(matches!(real, Err(ModelError::Config(msg)) if msg == "set OPENAI_API_KEY"));
+    }
+    let fake = il_ai::Gateway::from_config(&models, true).unwrap();
+    let response = fake.chat(ModelRole::Fast, ask()).await.unwrap();
+    assert_eq!(response.content, "invoice 7?");
+    assert_eq!(response.model, "deployment");
+}
+
+#[tokio::test]
+async fn q39_openai_custom_endpoint_uses_bearer_and_keeps_secrets_out_of_errors() {
+    let server = MockServer::start().await;
+    let client = OpenAiCompat::new(
+        "openai",
+        "OPENAI_API_KEY",
+        SafeHttp::permissive_for_tests(),
+        &format!("{}/openai/v1/", server.uri()),
+        "test-secret".into(),
+    );
+    Mock::given(method("POST"))
+        .and(path("/openai/v1/chat/completions"))
+        .and(header("authorization", "Bearer test-secret"))
+        .and(body_partial_json(json!({"model": "deployment"})))
+        .respond_with(ResponseTemplate::new(500).set_body_string("problem with key test-secret"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let err = client.chat("deployment", ask()).await.unwrap_err();
+    assert!(matches!(err, ModelError::Unavailable(_)));
+    assert!(!err.to_string().contains("test-secret"));
 }
 
 #[tokio::test]

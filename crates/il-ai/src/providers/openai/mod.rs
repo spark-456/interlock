@@ -1,4 +1,4 @@
-//! The OpenAI-compatible client shared by Token Factory, Groq and OpenRouter: chat, streaming,
+//! The OpenAI provider and compatible client shared by Token Factory, Groq and OpenRouter: chat, streaming,
 //! tools, JSON schema, embeddings, model list and transcription.
 
 mod stream;
@@ -10,10 +10,18 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use il_core::FileRef;
 use il_sdk::SafeHttp;
+use il_sdk::registry::ProviderFactory;
 use il_sdk::services::models::{
     ChatRequest, ChatResponse, ChatStream, ModelError, ModelProvider, Transcript, TranscriptSegment,
 };
 use serde_json::{Value, json};
+
+inventory::submit! {
+    ProviderFactory {
+        name: "openai",
+        make: |config| make("openai", "OPENAI_API_KEY", "https://api.openai.com/v1", config),
+    }
+}
 
 /// A client for one OpenAI-compatible provider.
 pub struct OpenAiCompat {
@@ -37,7 +45,9 @@ impl OpenAiCompat {
             return Ok(resp);
         }
         let status = resp.status().as_u16();
-        Err(wire::error(status, &resp.text().await.unwrap_or_default(), self.name, self.key_env))
+        // Some gateways echo a rejected key in the body. These errors can reach logs and run history.
+        let body = resp.text().await.unwrap_or_default().replace(&self.api_key, "[redacted]");
+        Err(wire::error(status, &body, self.name, self.key_env))
     }
 
     async fn post(&self, path: &str, body: &Value) -> Result<Value, ModelError> {
@@ -125,8 +135,23 @@ pub fn make(
     default_base_url: &str,
     config: &Value,
 ) -> Result<Arc<dyn ModelProvider>, ModelError> {
-    let api_key = std::env::var(key_env).map_err(|_| ModelError::Config(format!("set {key_env}")))?;
     let base_url = config.get("base_url").and_then(Value::as_str).filter(|u| !u.is_empty()).unwrap_or(default_base_url);
+    // A base URL is a path prefix. Query strings and embedded credentials could leak into request errors.
+    if !reqwest::Url::parse(base_url).is_ok_and(|url| {
+        matches!(url.scheme(), "http" | "https")
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none()
+    }) {
+        return Err(ModelError::Config(format!(
+            "{name} base_url must be an HTTP(S) API root without credentials, query or fragment"
+        )));
+    }
+    let api_key = std::env::var(key_env)
+        .ok()
+        .filter(|key| !key.trim().is_empty())
+        .ok_or_else(|| ModelError::Config(format!("set {key_env}")))?;
     let http = SafeHttp::new().map_err(|e| ModelError::Config(e.to_string()))?;
     Ok(Arc::new(OpenAiCompat::new(name, key_env, http, base_url, api_key)))
 }
