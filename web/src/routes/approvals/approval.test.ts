@@ -33,6 +33,13 @@ describe('approval text', () => {
     expect(withText('Hello', edit, 'Hi')).toBe('Hi');
   });
 
+  it('Q45 edits the support draft field used by Gmail and the reply log', () => {
+    const draft = { body: 'Send a photo.' };
+    const edit = editableText(draft)!;
+    expect(edit).toEqual({ field: 'body', text: draft.body });
+    expect(withText(draft, edit, 'Please send a photo.')).toEqual({ body: 'Please send a photo.' });
+  });
+
   it('has nothing to edit as text in other payloads', () => {
     expect(editableText({ count: 3 })).toBeNull();
     expect(editableText(null)).toBeNull();
