@@ -1,6 +1,12 @@
 // Helpers shared by the preview renderers.
 
-import type { FileRef, Item } from '$lib/api/types';
+import type { FileRef, Item, JsonValue } from '$lib/api/types';
+
+/** Preserve file mappings in a single-step test, mirroring Item::scope_json in il-core. */
+export function stepInput({ json, files }: Item): JsonValue {
+  if (!json || typeof json !== 'object' || Array.isArray(json) || 'files' in json || !Object.keys(files ?? {}).length) return json;
+  return { ...json, files };
+}
 
 /** Files of a kind (`image/`, `video/`, `audio/`) across items. */
 export function filesOf(items: Item[], mimePrefix: string): FileRef[] {

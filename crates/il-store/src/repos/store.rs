@@ -11,6 +11,12 @@ use crate::{
     secrets,
 };
 
+// A cancelled or failed run can leave undecided requests in its audit history.
+const PENDING: &str = "SELECT a.body FROM rn_approvals a
+    WHERE a.status='Pending' AND NOT EXISTS (
+        SELECT 1 FROM rn_runs r WHERE r.id=json_extract(a.body,'$.runId')
+        AND r.status IN ('Cancelled','Failed','Succeeded'))";
+
 fn json<T: Serialize>(value: &T) -> StoreResult<String> {
     serde_json::to_string(value).map_err(backend)
 }
@@ -226,19 +232,17 @@ impl Store for SqliteStore {
     async fn list_approvals(&self, workspace_id: &str, pending_only: bool) -> StoreResult<Vec<Approval>> {
         let id = workspace_id.to_owned();
         self.with_conn(move |c| {
-            let sql = if pending_only {
-                "SELECT body FROM rn_approvals WHERE workspace_id=?1 AND status='Pending' ORDER BY created_at DESC"
-            } else {
-                "SELECT body FROM rn_approvals WHERE workspace_id=?1 ORDER BY created_at DESC"
-            };
-            list(c, sql, &id)
+            if pending_only {
+                return list(c, &format!("{PENDING} AND a.workspace_id=?1 ORDER BY a.created_at DESC"), &id);
+            }
+            list(c, "SELECT body FROM rn_approvals WHERE workspace_id=?1 ORDER BY created_at DESC", &id)
         })
         .await
     }
 
     async fn due_approvals(&self, now: chrono::DateTime<chrono::Utc>) -> StoreResult<Vec<Approval>> {
         self.with_conn(move |c| {
-            let mut stmt = c.prepare("SELECT body FROM rn_approvals WHERE status='Pending'").map_err(backend)?;
+            let mut stmt = c.prepare(PENDING).map_err(backend)?;
             let bodies = stmt.query_map([], |row| row.get::<_, String>(0)).map_err(backend)?;
             let mut due = Vec::new();
             for body in bodies {

@@ -2030,7 +2030,7 @@
         ],
         "type": "object"
       },
-      "sideEffect": "external",
+      "sideEffect": "none",
       "status": "dryRun",
       "title": "Post reel (Instagram)",
       "trigger": false,
@@ -2103,7 +2103,7 @@
         ],
         "type": "object"
       },
-      "sideEffect": "external",
+      "sideEffect": "none",
       "status": "dryRun",
       "title": "Post (LinkedIn)",
       "trigger": false,
@@ -2848,7 +2848,7 @@
         ],
         "type": "object"
       },
-      "sideEffect": "external",
+      "sideEffect": "none",
       "status": "dryRun",
       "title": "Post video (TikTok)",
       "trigger": false,
@@ -2911,7 +2911,7 @@
         ],
         "type": "object"
       },
-      "sideEffect": "external",
+      "sideEffect": "none",
       "status": "dryRun",
       "title": "Post (X)",
       "trigger": false,

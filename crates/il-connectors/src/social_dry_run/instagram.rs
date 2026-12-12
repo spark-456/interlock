@@ -17,7 +17,6 @@ static MANIFEST: LazyLock<NodeManifest> = LazyLock::new(|| {
     )
     .icon("send")
     .app("instagram")
-    .external()
     .status(NodeStatus::DryRun)
     .credential(CredentialSpec {
         optional: true,

@@ -4,7 +4,7 @@
   import { onDestroy } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { page } from '$app/state';
-  import { api, runEvents, type Approval, type Flow, type NodeManifest } from '$lib/api';
+  import { api, runEvents, type Approval, type Decision, type Flow, type NodeManifest } from '$lib/api';
   import NodeCanvas from '$lib/canvas/NodeCanvas.svelte';
   import NodeList from '$lib/canvas/NodeList.svelte';
   import { columnLabels } from '$lib/canvas/geometry';
@@ -17,8 +17,9 @@
   import TopBar from '$lib/design/TopBar.svelte';
   import { toast } from '$lib/design/toasts.svelte';
   import FriendlyError from '$lib/errors/FriendlyError.svelte';
+  import Preview from '$lib/panel/Preview.svelte';
   import ApprovalCard from '../../../../approvals/ApprovalCard.svelte';
-  import { emptyView, reduceView, type StepStatus } from './run';
+  import { emptyView, reduceView, stepStatus } from './run';
 
   const flowId = page.params.id ?? '';
   const runId = page.params.run ?? '';
@@ -27,7 +28,7 @@
 
   let flow = $state.raw<Flow | null>(null);
   let manifests = $state.raw<NodeManifest[]>([]);
-  let approval = $state.raw<Approval | null>(null);
+  let approvals = $state.raw<Approval[]>([]);
   let selected = $state<string | null>(null);
   let run = $state.raw(idleRun());
   let view = $state.raw(emptyView());
@@ -64,11 +65,25 @@
   });
   onDestroy(() => sub.close());
 
-  // The approval this run is (or was) waiting on, for its card.
+  // One inbox read can cover several items. A replay can reference another run's approval IDs.
+  const missingApproval = $derived(view.status === 'waiting' && view.approvals.find(
+    (a) => !a.decision && !approvals.some((entry) => entry.id === a.id)
+  )?.id);
+  let loadFailed = $state(false);
   $effect(() => {
-    const id = view.approval?.id;
-    if (id && approval?.id !== id) api.approvals().then((list) => (approval = list.find((a) => a.id === id) ?? null), () => {});
+    if (!missingApproval) return;
+    let stale = false;
+    loadFailed = false;
+    api.approvals().then((list) => {
+      if (!stale) approvals = list.filter((a) => a.runId === runId && a.flowId === flowId);
+    }, () => { if (!stale) loadFailed = true; });
+    return () => { stale = true; };
   });
+
+  function markDecided(id: string, decision: Decision, message: string) {
+    approvals = approvals.map((a) => a.id === id
+      ? { ...a, message, status: decision === 'approve' ? 'approved' : 'rejected', decidedBy: 'you' } : a);
+  }
 
   const catalog = $derived(Object.fromEntries(manifests.map((m) => [m.typeId, m])));
   const cards = $derived(flow ? flowCards(flow, catalog, run) : []);
@@ -78,19 +93,22 @@
   const name = (nodeId: string) => flow?.nodes.find((n) => n.id === nodeId)?.name ?? nodeId;
   // The gallery shows the last step that made media: the finished clips.
   const clips = $derived(view.clips.filter((c) => c.nodeId === view.clips.at(-1)?.nodeId));
-  const decision = $derived(view.approval?.decision);
+  const manifestsByNode = $derived(Object.fromEntries((flow?.nodes ?? []).map((n) => [n.id, catalog[n.type]])));
 
   const RUN: Record<typeof view.status, [PillTone, string]> = {
     running: ['building', 'Running'],
     waiting: ['warning', 'Waiting for approval'],
     succeeded: ['ready', 'Succeeded'],
     failed: ['failed', 'Failed'],
+    cancelled: ['waiting', 'Cancelled'],
     capped: ['warning', 'Cap reached']
   };
-  const STEP: Record<StepStatus, [PillTone, string]> = {
+  const STEP: Record<ReturnType<typeof stepStatus>, [PillTone, string]> = {
     running: ['building', 'Running'],
     waiting: ['warning', 'Waiting for approval'],
     succeeded: ['ready', 'Done'],
+    testOnly: ['waiting', 'Test only'],
+    preview: ['warning', 'Preview only'],
     failed: ['failed', 'Failed']
   };
 </script>
@@ -127,11 +145,17 @@
         <Banner kind="cap">{view.error}. The run stopped instead of spending more.</Banner>
       {:else if view.error}<FriendlyError error={view.error} />{/if}
 
-      {#if approval && approval.status === 'pending' && !decision}
-        <ApprovalCard {approval} ondecided={() => (approval = approval && { ...approval, status: 'approved' })} />
-      {:else if view.approval && decision}
-        <p class="decided">{decision === 'approve' ? 'Approved' : 'Rejected'}{view.approval.by ? ` by ${view.approval.by}` : ''} at “{name(view.approval.nodeId)}”.</p>
+      {#if missingApproval && loadFailed}
+        <p role="alert">Couldn’t load pending requests. <a href="/approvals">Open approvals</a></p>
       {/if}
+      {#each view.approvals as request (request.id)}
+        {@const approval = approvals.find((a) => a.id === request.id)}
+        {#if request.decision}
+          <p class="decided" class:rejected={request.decision === 'reject'}>{request.decision === 'approve' ? 'Approved' : 'Rejected'}{request.by ? ` by ${request.by}` : ''} at “{name(request.nodeId)}”.</p>
+        {:else if view.status === 'waiting' && approval}
+          <ApprovalCard {approval} ondecided={(d, message) => markDecided(request.id, d, message)} />
+        {/if}
+      {/each}
 
       {#if clips.length}
         <section aria-label="Clips">
@@ -139,8 +163,8 @@
           <div class="clips">
             {#each clips as c (c.key)}
               <figure>
-                {#if c.video}<video src={c.url} controls muted preload="metadata" aria-label={c.title}></video>
-                {:else}<img src={c.url} alt={c.title} />{/if}
+                {#if c.video}<video src={c.url} controls muted playsinline preload="none" aria-label={c.title}></video>
+                {:else}<img src={c.url} alt={c.title} loading="lazy" />{/if}
                 <figcaption>{c.title}</figcaption>
               </figure>
             {/each}
@@ -152,13 +176,18 @@
         <h2>Steps</h2>
         <ol class="steps">
           {#each view.steps as s (s.nodeId)}
+            {@const status = stepStatus(s.status, view.trigger, manifestsByNode[s.nodeId])}
             <li id="run-step-{s.nodeId}" data-step={s.nodeId} data-selected={selected === s.nodeId} tabindex="-1">
               <div class="row">
                 <span class="name">{name(s.nodeId)}</span>
-                <StatusPill tone={STEP[s.status][0]} label={STEP[s.status][1]} />
+                <StatusPill tone={STEP[status][0]} label={STEP[status][1]} />
               </div>
               {#if s.status === 'succeeded'}
+                {@const output = `${s.nodeId}:out`}
                 <span class="meta mono">{s.count} {s.count === 1 ? 'item' : 'items'} · {clock(s.ms ?? 0)}{s.costUsd ? ` · ${usd(s.costUsd)}` : ''}</span>
+                {#if status === 'preview' && run.items[output]?.length}
+                  <Preview items={run.items[output] ?? []} total={run.counts[output]} />
+                {/if}
               {:else if s.error && s.error !== view.error}
                 <FriendlyError error={s.error} />
               {/if}
@@ -189,9 +218,10 @@
   h2 { font: var(--t-h3); margin: 0 0 var(--s-3); }
   .muted { color: var(--text-3); font: var(--t-small); }
   .decided { margin: 0; padding: var(--s-3) var(--s-4); border-radius: var(--r-card); background: var(--success-soft); color: var(--success-text); }
+  .rejected { background: var(--error-soft); color: var(--error-text); }
   .clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: var(--s-3); }
   figure { margin: 0; display: flex; flex-direction: column; gap: var(--s-1); }
-  video, img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: var(--r-card); background: var(--surface-4); }
+  video, img { width: 100%; aspect-ratio: 9 / 16; object-fit: contain; border-radius: var(--r-card); background: var(--surface-4); }
   figcaption { font: var(--t-small); color: var(--text-2); }
   .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   .steps li { padding: var(--s-2) 0; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--s-1); }

@@ -28,6 +28,7 @@
 <style>
   .preview { display: flex; flex-direction: column; gap: 10px; }
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .bar :global(.seg) { flex-wrap: wrap; }
   .count { font-size: 12px; color: var(--text-3); }
   .empty { font-size: 13px; color: var(--text-3); padding: 8px 0; }
 </style>

@@ -1,8 +1,16 @@
 // Run events → what the run view lists beside the canvas: steps, media clips and the approval.
 
-import type { Decision, RunEvent } from '$lib/api/types';
+import type { Decision, NodeManifest, RunEvent } from '$lib/api/types';
+import { fileUrl, objectOf } from '$lib/previews/files';
 
-export type StepStatus = 'running' | 'waiting' | 'succeeded' | 'failed';
+type StepStatus = 'running' | 'waiting' | 'succeeded' | 'failed';
+
+/** Match the engine's external action skip in test runs, preserving failures and pending states. */
+export function stepStatus(status: StepStatus, trigger?: string, manifest?: Pick<NodeManifest, 'status' | 'sideEffect'>) {
+  if (status !== 'succeeded') return status;
+  if (manifest?.status === 'dryRun') return 'preview';
+  return trigger === 'test' && manifest?.sideEffect === 'external' ? 'testOnly' : status;
+}
 
 export interface Step {
   nodeId: string;
@@ -23,7 +31,7 @@ export interface Clip {
 }
 
 export interface RunView {
-  status: 'running' | 'waiting' | 'succeeded' | 'failed' | 'capped';
+  status: 'running' | 'waiting' | 'succeeded' | 'failed' | 'capped' | 'cancelled';
   trigger?: string;
   startedAt?: string;
   ms?: number;
@@ -32,10 +40,10 @@ export interface RunView {
   /** Steps in the order they started. */
   steps: Step[];
   clips: Clip[];
-  approval?: { id: string; nodeId: string; decision?: Decision; by?: string | null };
+  approvals: { id: string; nodeId: string; decision?: Decision; by?: string | null }[];
 }
 
-export const emptyView = (): RunView => ({ status: 'running', steps: [], clips: [] });
+export const emptyView = (): RunView => ({ status: 'running', steps: [], clips: [], approvals: [] });
 
 /** Folds one run event into the view. */
 export function reduceView(v: RunView, e: RunEvent): RunView {
@@ -54,27 +62,45 @@ export function reduceView(v: RunView, e: RunEvent): RunView {
       return step({ status: 'succeeded', count: e.data.count, ms: e.data.ms, costUsd: e.data.costUsd });
     case 'node.failed':
       return step({ status: 'failed', error: e.data.error });
-    case 'node.waiting':
-      return { ...step({ status: 'waiting' }), status: 'waiting', approval: { id: e.data.approvalId, nodeId: id } };
-    case 'approval.decided':
-      return { ...v, status: 'running', approval: { id: e.data.approvalId, nodeId: id, decision: e.data.decision, by: e.data.by } };
+    case 'node.waiting': {
+      if (v.approvals.some((a) => a.id === e.data.approvalId)) return v;
+      const approvals = [...v.approvals, { id: e.data.approvalId, nodeId: id }];
+      return { ...step({ status: 'waiting' }), status: 'waiting', approvals };
+    }
+    case 'approval.decided': {
+      const approvals = v.approvals.map((a) => a.id === e.data.approvalId
+        ? { ...a, decision: e.data.decision, by: e.data.by } : a);
+      const pending = approvals.filter((a) => !a.decision);
+      return {
+        ...step({ status: pending.some((a) => a.nodeId === id) ? 'waiting' : 'running' }),
+        status: pending.length ? 'waiting' : 'running', approvals
+      };
+    }
     case 'node.items': {
-      const clips = e.data.items.flatMap((item, i) =>
-        Object.entries(item.files ?? {}).flatMap(([name, f]) => {
-          const url = f?.previewUrl ?? (f ? `/api/files/${f.id}` : '');
-          const video = !!f?.mime.startsWith('video/');
-          if (!f || !(video || f.mime.startsWith('image/'))) return [];
-          const t = (item.json as { title?: unknown } | null)?.title;
-          const title = typeof t === 'string' ? t : f.name;
-          return [{ key: `${id}:${e.data.port}:${i}:${name}`, nodeId: id, title, url, video }];
-        })
-      );
-      return clips.length ? { ...v, clips: [...v.clips.filter((c) => !clips.some((n) => n.key === c.key)), ...clips] } : v;
+      // Approvals and connectors pass files through. Keep the first producer for the gallery.
+      const seen = new Set(v.clips.map((clip) => clip.key));
+      const clips: Clip[] = [];
+      for (const item of e.data.items) {
+        for (const [name, file] of Object.entries(item.files ?? {})) {
+          if (!file || seen.has(file.id)) continue;
+          const video = file.mime.startsWith('video/');
+          if (!video && !file.mime.startsWith('image/')) continue;
+          seen.add(file.id);
+          const product = objectOf(item)?.title;
+          const label = typeof product === 'string' ? product : file.name;
+          const ratio = /^clip_(\d+)x(\d+)$/.exec(name);
+          const title = ratio ? `${label} · ${ratio[1]}:${ratio[2]}` : label;
+          clips.push({ key: file.id, nodeId: id, title, url: fileUrl(file), video });
+        }
+      }
+      return clips.length ? { ...v, clips: [...v.clips, ...clips] } : v;
     }
     case 'run.succeeded':
       return { ...v, status: 'succeeded', ms: e.data.ms, costUsd: e.data.costUsd };
     case 'run.failed':
       return { ...v, status: 'failed', error: e.data.error };
+    case 'run.cancelled':
+      return { ...v, status: 'cancelled' };
     case 'run.cap_reached':
       return { ...v, status: 'capped', error: `Spending cap reached (${e.data.cap})` };
     default:

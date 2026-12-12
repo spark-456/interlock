@@ -27,8 +27,9 @@ pub(crate) async fn drive(
     flow: Flow,
     mut cp: Checkpoint,
     resume: Option<(String, Resume)>,
+    _driver: tokio::sync::OwnedMutexGuard<()>,
 ) {
-    let cancel = inner.cancel_token(&run.id);
+    let cancel = inner.control(&run.id).cancel;
     run.status = RunStatus::Running;
     inner.set_status(&run.id, RunStatus::Running);
     persist(&inner, &mut run, &cp).await;
@@ -135,6 +136,7 @@ pub(crate) async fn drive(
         }
 
         let next = tokio::select! {
+            biased;
             _ = cancel.cancelled() => continue,
             next = tasks.join_next() => next,
         };
@@ -391,11 +393,6 @@ async fn finish(inner: &Inner, run: &mut Run, cp: &Checkpoint, status: RunStatus
     };
     if let Some(kind) = kind {
         inner.bus.emit(&run.id, None, kind).await;
-    }
-    if status.is_terminal()
-        && let Ok(mut map) = inner.cancels.lock()
-    {
-        map.remove(&run.id);
     }
     inner.set_status(&run.id, status);
 }

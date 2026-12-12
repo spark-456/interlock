@@ -267,6 +267,43 @@ async fn cancel_stops_a_running_flow() {
 }
 
 #[tokio::test]
+async fn q42_test_approvals_stay_in_app_without_notifying_slack() {
+    let (fakes, svc) = services();
+    let (engine, _) = engine_with(svc, config());
+    let f = flow(&[("t", "test.trigger", json!({})), ("a", "test.approve", json!({}))], &[("t", "out", "a", "in")]);
+    fakes.store.put_flow(&f).await.unwrap();
+    let id = engine.start(StartRun { trigger: "test".into(), ..start(items(&[1])) }).await.unwrap();
+    assert_eq!(engine.wait(&id).await, RunStatus::Waiting);
+    let pending = fakes.store.list_approvals("ws_t", true).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert!(fakes.notifier.sent.lock().unwrap().is_empty());
+    assert_eq!(pending[0].channels, ["inapp"]);
+}
+
+#[tokio::test]
+async fn q42_concurrent_approvals_keep_every_item_decision() {
+    let (fakes, svc) = services();
+    let (engine, _) = engine_with(svc, config());
+    let f = flow(
+        &[("t", "test.trigger", json!({})), ("a", "test.approve", json!({})), ("post", "test.double", json!({}))],
+        &[("t", "out", "a", "in"), ("a", "approved", "post", "in")],
+    );
+    fakes.store.put_flow(&f).await.unwrap();
+    let id = engine.start(start(items(&[1, 2]))).await.unwrap();
+    assert_eq!(engine.wait(&id).await, RunStatus::Waiting);
+    let pending = fakes.store.list_approvals("ws_t", true).await.unwrap();
+    let first = &pending.iter().find(|a| a.payload["n"] == 1).unwrap().id;
+    let second = &pending.iter().find(|a| a.payload["n"] == 2).unwrap().id;
+    let edited = ApprovalDecision { decision: Decision::Approve, payload: Some(json!({"n":10})), comment: None };
+    let reject = ApprovalDecision { decision: Decision::Reject, payload: None, comment: None };
+    tokio::try_join!(engine.decide(first, edited, None), engine.decide(second, reject, None)).unwrap();
+    assert_eq!(engine.wait(&id).await, RunStatus::Succeeded);
+    let run = fakes.store.get_run(&id).await.unwrap().unwrap();
+    assert_eq!(outputs(&run, "post", "out"), [json!({"n":20})]);
+    assert_eq!(outputs(&run, "a", "rejected"), [json!({"n":2})]);
+}
+
+#[tokio::test]
 async fn approvals_pause_persist_and_resume_after_restart() {
     let (fakes, svc) = services();
     let f = flow(
@@ -420,6 +457,8 @@ async fn b03b_expiry_does_not_resume_a_cancelled_run() {
     fakes.clock.advance(std::time::Duration::from_secs(3600));
     assert_eq!(engine.expire_due_approvals().await.unwrap(), 0);
     assert_eq!(fakes.store.get_run(&id).await.unwrap().unwrap().status, RunStatus::Cancelled);
+    assert!(fakes.store.list_approvals("ws_t", true).await.unwrap().is_empty());
+    assert!(fakes.store.due_approvals(fakes.services().clock.now()).await.unwrap().is_empty());
     assert_eq!(fakes.store.get_approval(&approval.id).await.unwrap().unwrap().status, ApprovalStatus::Pending);
 }
 

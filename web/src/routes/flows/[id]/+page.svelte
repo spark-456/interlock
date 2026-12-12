@@ -3,7 +3,7 @@
   // undo/redo, tidy, save, a test run with live state from the run stream, and Ask Interlock diffs.
   // Selecting a step opens the node panel (ED-3) beside the canvas.
   import { onDestroy, untrack } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
+  import { MediaQuery, SvelteSet } from 'svelte/reactivity';
   import { replaceState } from '$app/navigation';
   import { page } from '$app/state';
   import { api, runEvents, type ConnectionSummary, type Flow, type Item, type Node, type NodeManifest } from '$lib/api';
@@ -26,6 +26,7 @@
   import TopBar from '$lib/design/TopBar.svelte';
   import { toast } from '$lib/design/toasts.svelte';
   import NodePanel from '$lib/panel/NodePanel.svelte';
+  import { stepInput } from '$lib/previews/files';
 
   const flowId = page.params.id ?? '';
   const speed = Number(page.url.searchParams.get('speed') ?? import.meta.env.VITE_FIXTURE_SPEED ?? 1) || 1;
@@ -45,6 +46,8 @@
   let mentions = $state<string[]>([]);
   let applied = $state<string[]>([]);
   let run = $state.raw<RunState>(idleRun());
+  let watched = $state('');
+  const pending = new SvelteSet<string>();
   let saving = $state(false);
   let listView = $state(false);
   const mobile = new MediaQuery('max-width: 767px');
@@ -184,8 +187,13 @@
    * and items for the panel, leaving the canvas's run status as it was. */
   function watch(runId: string, step = false) {
     sub?.close();
+    watched = runId;
+    pending.clear();
     if (!step) run = idleRun();
     sub = runEvents(runId, (e) => {
+      if (e.type === 'node.waiting') pending.add(e.data.approvalId);
+      if (e.type === 'approval.decided') pending.delete(e.data.approvalId);
+      if (e.type === 'run.failed' || e.type === 'run.cancelled' || e.type === 'run.succeeded') pending.clear();
       const next = reduceRun(run, e);
       run = step ? { ...next, status: run.status } : next;
     }, { speed });
@@ -203,7 +211,7 @@
 
   async function runStep(nodeId: string, inputs: Item[]) {
     try {
-      watch((await api.runStep(flowId, nodeId, inputs.map((i) => i.json))).runId, true);
+      watch((await api.runStep(flowId, nodeId, inputs.map(stepInput))).runId, true);
     } catch (e) {
       toast((e as Error).message, 'error');
     }
@@ -230,7 +238,8 @@
 <div class="editor">
   <TopBar title={flow?.name ?? 'Loading…'} crumb={{ href: '/flows', label: 'Flows' }} back="/flows" onmenu={() => (listView = !listView)}>
     {#snippet status()}
-      {#if run.status === 'running'}<StatusPill tone="building" label="Test run" size={26} />
+      {#if pending.size}<StatusPill tone="warning" label="Needs review" size={26} />
+      {:else if run.status === 'running'}<StatusPill tone="building" label="Test run" size={26} />
       {:else if run.status === 'succeeded'}<StatusPill tone="ready" label="Test run passed" size={26} />
       {:else if run.status === 'failed'}<StatusPill tone="failed" label="Test run failed" size={26} />
       {:else if dirty}<StatusPill tone="waiting" label="Unsaved changes" size={26} />{/if}
@@ -238,14 +247,20 @@
     {#snippet actions()}
       <Button icon="plus" size="s" data-tour="add-step" aria-pressed={palette === 'add'} onclick={() => (palette = palette === 'add' ? null : 'add')}>Add step</Button>
       <Button icon="sparkle" size="s" data-tour="refine" aria-pressed={asking} onclick={() => (asking ? closeAsk() : (asking = true))}>Refine</Button>
-      <Button icon="play" size="s" data-tour="test-run" loading={run.status === 'running' || saving} disabled={!flow || !!proposal} onclick={testRun}>
+      <Button icon="play" size="s" data-tour="test-run" loading={(run.status === 'running' && !pending.size) || saving} disabled={!flow || !!proposal || pending.size > 0} onclick={testRun}>
         {dirty ? 'Save & test run' : 'Test run'}
       </Button>
       <Button size="s" icon="globe" href="/flows/{flowId}/publish">{flow?.kind === 'app' ? 'Connect' : 'Activate'}</Button>
       <Button variant="primary" size="s" loading={saving} disabled={!dirty || !!proposal} onclick={save}>Save</Button>
     {/snippet}
   </TopBar>
-  {#if active === false && flow}
+  {#if pending.size}
+    <div class="off" role="status">
+      <Icon name="info" size={16} />
+      <span>{pending.size === 1 ? 'One request needs your approval.' : `${pending.size} requests need your approval.`}</span>
+      <Button variant="primary" size="s" href="/flows/{flowId}/runs/{watched}">Review approvals</Button>
+    </div>
+  {:else if active === false && flow}
     <div class="off" role="note">
       <Icon name="info" size={16} />
       <span><strong>This flow is off.</strong> Test run tries it with sample data and never posts or sends for real. Turn it on when it looks right.</span>
@@ -320,7 +335,7 @@
           onclose={() => (selected = null)}
           onreplace={() => (palette = 'replace')}
           ondelete={() => remove([selectedNode.id])}
-          onrunstep={(inputs) => runStep(selectedNode.id, inputs)}
+          onrunstep={run.status === 'running' || pending.size ? undefined : (inputs) => runStep(selectedNode.id, inputs)}
         />
       {/key}
     {/if}

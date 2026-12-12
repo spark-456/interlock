@@ -31,7 +31,7 @@ test('edits a step, maps a field and runs the step', async ({ page }) => {
 test('picks a connected account or offers to connect', async ({ page }) => {
   await page.goto(URL);
   await page.getByRole('button', { name: 'List view' }).click();
-  await page.getByRole('button', { name: /^Approve in Slack,/ }).click();
+  await page.getByRole('button', { name: /^Review each promo,/ }).click();
   const panel = page.getByTestId('node-panel');
   await panel.getByLabel('Slack workspace (optional)').selectOption({ label: 'Larkspur workspace' });
   await expect(page.getByText('Unsaved changes')).toBeVisible();

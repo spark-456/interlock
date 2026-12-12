@@ -88,12 +88,18 @@ impl NodeLookup {
     }
 }
 
+#[derive(Clone, Default)]
+struct RunControl {
+    cancel: CancellationToken,
+    driver: Arc<tokio::sync::Mutex<()>>,
+}
+
 pub(crate) struct Inner {
     pub services: Services,
     pub nodes: NodeLookup,
     pub bus: EventBus,
     pub config: EngineConfig,
-    pub cancels: Mutex<HashMap<String, CancellationToken>>,
+    controls: Mutex<HashMap<String, RunControl>>,
     pub status: Mutex<HashMap<String, watch::Sender<RunStatus>>>,
 }
 
@@ -113,7 +119,7 @@ impl Engine {
                 nodes,
                 bus,
                 config,
-                cancels: Mutex::new(HashMap::new()),
+                controls: Mutex::new(HashMap::new()),
                 status: Mutex::new(HashMap::new()),
             }),
         }
@@ -148,6 +154,9 @@ impl Engine {
 
 impl Inner {
     pub(crate) fn set_status(&self, run_id: &str, status: RunStatus) {
+        if status.is_terminal() {
+            self.controls.lock().unwrap_or_else(|e| e.into_inner()).remove(run_id);
+        }
         if let Ok(mut map) = self.status.lock() {
             map.entry(run_id.to_string()).or_insert_with(|| watch::channel(status).0).send_replace(status);
         }
@@ -162,10 +171,44 @@ impl Inner {
         }
     }
 
-    pub(crate) fn cancel_token(&self, run_id: &str) -> CancellationToken {
-        match self.cancels.lock() {
-            Ok(mut map) => map.entry(run_id.to_string()).or_default().clone(),
-            Err(_) => CancellationToken::new(),
+    fn control(&self, run_id: &str) -> RunControl {
+        let mut map = self.controls.lock().unwrap_or_else(|e| e.into_inner());
+        map.entry(run_id.to_string()).or_default().clone()
+    }
+
+    // A failed lookup or stale recovery request has no driver to clean up its entry.
+    // Drop it only if the map and our own guard are the sole owners.
+    fn release_idle_control(&self, run_id: &str) {
+        let mut map = self.controls.lock().unwrap_or_else(|e| e.into_inner());
+        if map.get(run_id).is_some_and(|c| Arc::strong_count(&c.driver) == 2) {
+            map.remove(run_id);
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn q42_recovery_releases_unused_controls_without_splitting_queued_callers() {
+    use il_sdk::services::{FlowRunner, StartRun, Store};
+    use il_sdk::testkit::{FakeRunner, FakeServices};
+
+    let fakes = FakeServices::default();
+    let engine = Engine::new(fakes.services(), NodeLookup::default(), EngineConfig::default());
+    assert!(engine.recover("missing").await.is_err());
+    let start = StartRun {
+        flow_id: "flow".into(),
+        version: None,
+        trigger: "test".into(),
+        items: vec![],
+        trigger_node: None,
+        only: None,
+    };
+    let run = FakeRunner::default().invoke(start).await.unwrap().run;
+    fakes.store.put_run(&run).await.unwrap();
+    let queued = engine.inner.control(&run.id);
+    engine.recover(&run.id).await.unwrap();
+    assert!(Arc::ptr_eq(&queued.driver, &engine.inner.control(&run.id).driver));
+    drop(queued);
+    engine.recover(&run.id).await.unwrap();
+    assert!(engine.inner.controls.lock().unwrap().is_empty());
 }
