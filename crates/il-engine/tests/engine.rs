@@ -457,6 +457,8 @@ async fn b03b_expiry_does_not_resume_a_cancelled_run() {
     fakes.clock.advance(std::time::Duration::from_secs(3600));
     assert_eq!(engine.expire_due_approvals().await.unwrap(), 0);
     assert_eq!(fakes.store.get_run(&id).await.unwrap().unwrap().status, RunStatus::Cancelled);
+    assert!(fakes.store.list_approvals("ws_t", true).await.unwrap().is_empty());
+    assert!(fakes.store.due_approvals(fakes.services().clock.now()).await.unwrap().is_empty());
     assert_eq!(fakes.store.get_approval(&approval.id).await.unwrap().unwrap().status, ApprovalStatus::Pending);
 }
 

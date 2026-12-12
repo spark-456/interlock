@@ -24,7 +24,7 @@ export type Editable = { field: string | null; text: string };
 export function editableText(payload: JsonValue | null): Editable | null {
   if (typeof payload === 'string') return { field: null, text: payload };
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const field = TEXT_FIELDS.find((f) => typeof payload[f] === 'string' && payload[f] !== '');
+  const field = TEXT_FIELDS.find((f) => typeof payload[f] === 'string' && (f === 'post' || payload[f] !== ''));
   return field ? { field, text: payload[field] as string } : null;
 }
 

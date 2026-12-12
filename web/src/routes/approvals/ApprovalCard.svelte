@@ -11,7 +11,7 @@
 
   import { editableText, postClips, withText } from './approval';
 
-  let { approval, flowName, ondecided }: { approval: Approval; flowName?: string; ondecided?: (d: Decision) => void } = $props();
+  let { approval, flowName, ondecided }: { approval: Approval; flowName?: string; ondecided?: (d: Decision, summary: string) => void } = $props();
 
   // The text that will be sent when there is one; otherwise the whole payload as JSON.
   const plain = $derived(editableText(approval.payload));
@@ -45,8 +45,9 @@
   async function decide(decision: Decision) {
     busy = decision;
     try {
+      const summary = decision === 'approve' && plain ? text : approval.message;
       await api.decide(approval.id, { decision, payload: invalid ? null : changed(), comment: comment.trim() || null });
-      ondecided?.(decision);
+      ondecided?.(decision, summary);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not send the decision.', 'error');
     } finally {

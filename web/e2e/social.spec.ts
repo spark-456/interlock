@@ -61,6 +61,9 @@ test('Q42 run keeps sibling approvals separate and excludes requests from other 
   })));
   await page.goto('/flows/flw_promos');
   await page.getByRole('button', { name: 'Test run' }).click();
+  await expect(page.getByRole('link', { name: 'Review approvals' })).toBeVisible();
+  await page.getByTestId('node-n_script').click();
+  await expect(page.getByRole('button', { name: 'Run this step' })).toBeDisabled();
   await page.getByRole('link', { name: 'Review approvals' }).click();
   await expect(page).toHaveURL(/\/flows\/flw_promos\/runs\/run_fa$/);
   const first = page.getByRole('article', { name: 'Product 0' });
@@ -76,4 +79,18 @@ test('Q42 run keeps sibling approvals separate and excludes requests from other 
   await expect(first).toContainText('Rejected by you');
   await expect(other).toHaveValue('Still editing');
   await expect(page.getByRole('article', { name: 'Product 2' })).toHaveCount(0);
+});
+
+test('Q42 recent decisions show exactly the post that was approved', async ({ page }) => {
+  await fixture(page, 'api/approvals', [{
+    id: 'apr_fa', flowId: 'flw_promos', runId: 'run_fa', status: 'pending',
+    title: 'Tote', message: 'First draft', payload: { post: 'First draft', text: 'Script' }
+  }]);
+  await page.goto('/approvals');
+  const card = page.getByRole('article', { name: 'Tote' });
+  await card.getByRole('textbox').first().fill('Edited tote announcement');
+  await card.getByRole('button', { name: 'Approve' }).click();
+  const recent = page.getByRole('region', { name: 'Recent decisions' });
+  await expect(recent).toContainText('Edited tote announcement');
+  await expect(recent).not.toContainText('First draft');
 });

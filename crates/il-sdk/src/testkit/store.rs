@@ -205,19 +205,24 @@ impl Store for MemoryStore {
         let mut out: Vec<Approval> = g
             .approvals
             .values()
-            .filter(|a| a.workspace_id == workspace_id && (!pending_only || a.status == ApprovalStatus::Pending))
+            .filter(|a| {
+                a.workspace_id == workspace_id
+                    && (!pending_only
+                        || (a.status == ApprovalStatus::Pending
+                            && !g.runs.get(&a.run_id).is_some_and(|r| r.status.is_terminal())))
+            })
             .cloned()
             .collect();
         out.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         Ok(out)
     }
     async fn due_approvals(&self, now: chrono::DateTime<chrono::Utc>) -> StoreResult<Vec<Approval>> {
-        Ok(self
-            .lock()?
-            .approvals
+        let g = self.lock()?;
+        Ok(g.approvals
             .values()
             .filter(|approval| {
                 approval.status == ApprovalStatus::Pending
+                    && !g.runs.get(&approval.run_id).is_some_and(|r| r.status.is_terminal())
                     && approval.expires_at.is_some_and(|deadline| deadline <= now)
                     && !matches!(approval.on_timeout, None | Some(ApprovalTimeout::KeepWaiting))
             })

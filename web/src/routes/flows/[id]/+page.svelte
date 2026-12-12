@@ -335,7 +335,7 @@
           onclose={() => (selected = null)}
           onreplace={() => (palette = 'replace')}
           ondelete={() => remove([selectedNode.id])}
-          onrunstep={(inputs) => runStep(selectedNode.id, inputs)}
+          onrunstep={run.status === 'running' || pending.size ? undefined : (inputs) => runStep(selectedNode.id, inputs)}
         />
       {/key}
     {/if}

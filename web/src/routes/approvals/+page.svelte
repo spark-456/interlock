@@ -18,9 +18,9 @@
     (approvals?.filter((a) => a.status !== 'pending') ?? []).toSorted((a, b) => (b.decidedAt ?? '').localeCompare(a.decidedAt ?? ''))
   );
 
-  function markDecided(a: Approval, d: Decision) {
+  function markDecided(a: Approval, d: Decision, message: string) {
     const status = d === 'approve' ? 'approved' : 'rejected';
-    approvals = (approvals ?? []).map((x) => (x.id === a.id ? { ...x, status, decidedAt: new Date().toISOString(), decidedBy: 'you' } : x));
+    approvals = (approvals ?? []).map((x) => (x.id === a.id ? { ...x, message, status, decidedAt: new Date().toISOString(), decidedBy: 'you' } : x));
   }
 </script>
 
@@ -37,7 +37,7 @@
   {:else if approvals}
     <section aria-label="Waiting">
       {#each pending as a (a.id)}
-        <ApprovalCard approval={a} flowName={flowNames[a.flowId]} ondecided={(d) => markDecided(a, d)} />
+        <ApprovalCard approval={a} flowName={flowNames[a.flowId]} ondecided={(d, message) => markDecided(a, d, message)} />
       {:else}
         <div class="empty"><Icon name="inbox" size={28} /><p>When a flow asks before it sends or posts, it shows up here.</p></div>
       {/each}

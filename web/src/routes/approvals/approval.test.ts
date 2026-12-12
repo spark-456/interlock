@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { editableText, postClips, withText } from './approval';
 
 describe('approval text', () => {
+  it('Q42 keeps an empty post editable instead of approving the narration', () => {
+    expect(editableText({ text: 'Voiceover', post: '' })).toEqual({ field: 'post', text: '' });
+  });
+
   it('Q42 edits the social post and leaves the narration and files intact', () => {
     const item = { text: 'Voiceover', post: 'Launch day', files: { clip_9x16: { id: 'file_a' } } };
     const edit = editableText(item)!;

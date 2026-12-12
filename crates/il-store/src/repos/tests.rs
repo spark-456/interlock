@@ -109,6 +109,25 @@ async fn b01_flow_versions_and_active_recovery() {
 }
 
 #[tokio::test]
+async fn q42_cancelled_approvals_are_historical_only() {
+    let (_dir, store) = setup();
+    let mut run = run();
+    store.put_run(&run).await.unwrap();
+    let approval: Approval = serde_json::from_value(json!({"id":"ap_1","workspaceId":"ws_1",
+        "flowId":"fl_1","runId":"rn_1","nodeId":"n_1","title":"Approve","message":"Okay?",
+        "payload":{},"status":"pending","channels":[],"createdAt":Utc::now(),
+        "expiresAt":Utc::now(),"onTimeout":"approve","decidedAt":null,"decidedBy":null}))
+    .unwrap();
+    store.put_approval(&approval).await.unwrap();
+    assert_eq!(store.due_approvals(Utc::now()).await.unwrap().len(), 1);
+    run.status = il_core::RunStatus::Cancelled;
+    store.put_run(&run).await.unwrap();
+    assert!(store.list_approvals("ws_1", true).await.unwrap().is_empty());
+    assert!(store.due_approvals(Utc::now()).await.unwrap().is_empty());
+    assert_eq!(store.list_approvals("ws_1", false).await.unwrap(), vec![approval]);
+}
+
+#[tokio::test]
 async fn b01_runs_node_runs_and_approvals() {
     let (_dir, store) = setup();
     let run = run();

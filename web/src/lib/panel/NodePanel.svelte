@@ -43,7 +43,7 @@
     onclose: () => void;
     onreplace: () => void;
     ondelete: () => void;
-    onrunstep: (inputs: Item[]) => void;
+    onrunstep?: (inputs: Item[]) => void;
   } = $props();
 
   let tab = $state('settings');
@@ -110,7 +110,9 @@
     {/if}
   </div>
   <footer>
-    <Button icon="play" loading={running} disabled={manifest?.trigger || dirty} title={dirty ? 'Save first' : undefined} onclick={() => ((tab = 'output'), onrunstep(inputs))}>Run this step</Button>
+    <Button icon="play" loading={running} disabled={manifest?.trigger || dirty || !onrunstep}
+      title={dirty ? 'Save first' : !onrunstep ? 'Finish the current run first' : undefined}
+      onclick={() => ((tab = 'output'), onrunstep?.(inputs))}>Run this step</Button>
     {#if issues}<span class="warn">{issues === 1 ? '1 setting needs' : `${issues} settings need`} attention</span>
     {:else if dirty && !manifest?.trigger}<span class="hint">Save to run this step</span>{/if}
   </footer>

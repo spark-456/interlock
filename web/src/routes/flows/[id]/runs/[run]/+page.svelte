@@ -80,9 +80,9 @@
     return () => { stale = true; };
   });
 
-  function markDecided(id: string, decision: Decision) {
+  function markDecided(id: string, decision: Decision, message: string) {
     approvals = approvals.map((a) => a.id === id
-      ? { ...a, status: decision === 'approve' ? 'approved' : 'rejected', decidedBy: 'you' } : a);
+      ? { ...a, message, status: decision === 'approve' ? 'approved' : 'rejected', decidedBy: 'you' } : a);
   }
 
   const catalog = $derived(Object.fromEntries(manifests.map((m) => [m.typeId, m])));
@@ -153,7 +153,7 @@
         {#if request.decision}
           <p class="decided" class:rejected={request.decision === 'reject'}>{request.decision === 'approve' ? 'Approved' : 'Rejected'}{request.by ? ` by ${request.by}` : ''} at “{name(request.nodeId)}”.</p>
         {:else if view.status === 'waiting' && approval}
-          <ApprovalCard {approval} ondecided={(d) => markDecided(request.id, d)} />
+          <ApprovalCard {approval} ondecided={(d, message) => markDecided(request.id, d, message)} />
         {/if}
       {/each}
 
