@@ -1697,7 +1697,7 @@
           ]
         }
       ],
-      "description": "Starts the flow for each new email matching a label or search.",
+      "description": "Starts the flow for each matching email. Provides subject, from, messageId, threadId, snippet, payload and plain text in body and text (empty if unavailable).",
       "dynamicOutputs": null,
       "examples": [
         {
