@@ -81,6 +81,7 @@ impl Engine {
             replay: false,
             state: serde_json::Value::Null,
         };
+        let driver = inner.control(&run.id).driver.lock_owned().await;
         inner.set_status(&run.id, RunStatus::Queued);
         inner.services.store.put_run(&run).await.map_err(|e| EngineError::Store(e.to_string()))?;
         let kind = RunEventKind::RunStarted { flow_id: flow.id.clone(), trigger: req.trigger.clone() };
@@ -115,7 +116,7 @@ impl Engine {
         }
 
         let id = run.id.clone();
-        tokio::spawn(drive(inner.clone(), run, flow, cp, None));
+        tokio::spawn(drive(inner.clone(), run, flow, cp, None, driver));
         Ok(id)
     }
 
@@ -177,6 +178,20 @@ impl Engine {
             .map_err(|e| EngineError::Store(e.to_string()))?
             .filter(|a| a.status == ApprovalStatus::Pending)
             .ok_or_else(|| EngineError::Approval(approval_id.into()))?;
+        // Each decision must read the checkpoint persisted by the previous driver. Keep the
+        // guard until the resumed driver pauses or finishes, including for automatic decisions.
+        let control = inner.control(&approval.run_id);
+        let driver = if timeout {
+            // A busy run is revisited on the next expiry scan. Do not delay other runs or startup.
+            control.driver.try_lock_owned().map_err(|_| EngineError::Approval(approval_id.into()))?
+        } else {
+            control.driver.lock_owned().await
+        };
+        let run = self.load_run(&approval.run_id).await?;
+        if run.status != RunStatus::Waiting || control.cancel.is_cancelled() {
+            inner.release_idle_control(&approval.run_id);
+            return Err(EngineError::Approval(approval_id.into()));
+        }
         let overdue = approval.expires_at.is_some_and(|deadline| deadline <= inner.services.clock.now());
         let policy = approval.on_timeout.unwrap_or(ApprovalTimeout::KeepWaiting);
         let matches_policy = matches!(
@@ -185,14 +200,6 @@ impl Engine {
         );
         if (timeout && (!overdue || !matches_policy)) || (!timeout && overdue && policy != ApprovalTimeout::KeepWaiting)
         {
-            return Err(EngineError::Approval(approval_id.into()));
-        }
-        let run = store
-            .get_run(&approval.run_id)
-            .await
-            .map_err(|e| EngineError::Store(e.to_string()))?
-            .ok_or_else(|| EngineError::RunNotFound(approval.run_id.clone()))?;
-        if run.status.is_terminal() {
             return Err(EngineError::Approval(approval_id.into()));
         }
         let flow = self.load_flow(&run.flow_id, Some(run.flow_version)).await?;
@@ -219,27 +226,37 @@ impl Engine {
         inner.bus.emit(&approval.run_id, Some(&approval.node_id), kind).await;
         let resume = Resume { partial, approval_id: approval_id.into(), decision };
         inner.set_status(&run.id, RunStatus::Running);
-        tokio::spawn(drive(inner.clone(), run, flow, cp, Some((approval.node_id.clone(), resume))));
+        tokio::spawn(drive(inner.clone(), run, flow, cp, Some((approval.node_id.clone(), resume)), driver));
         Ok(())
     }
 
-    /// Continues a run that was `Running` when the server stopped (call at startup).
-    pub async fn recover(&self, run_id: &str) -> Result<(), EngineError> {
-        let run = self
+    async fn load_run(&self, run_id: &str) -> Result<Run, EngineError> {
+        let result = self
             .inner
             .services
             .store
             .get_run(run_id)
             .await
-            .map_err(|e| EngineError::Store(e.to_string()))?
-            .ok_or_else(|| EngineError::RunNotFound(run_id.into()))?;
+            .map_err(|e| EngineError::Store(e.to_string()))
+            .and_then(|run| run.ok_or_else(|| EngineError::RunNotFound(run_id.into())));
+        if result.is_err() {
+            self.inner.release_idle_control(run_id);
+        }
+        result
+    }
+
+    /// Continues a run that was `Running` when the server stopped (call at startup).
+    pub async fn recover(&self, run_id: &str) -> Result<(), EngineError> {
+        let driver = self.inner.control(run_id).driver.lock_owned().await;
+        let run = self.load_run(run_id).await?;
         if run.status != RunStatus::Running && run.status != RunStatus::Queued {
+            self.inner.release_idle_control(run_id);
             return Ok(());
         }
         let flow = self.load_flow(&run.flow_id, Some(run.flow_version)).await?;
         let cp = Checkpoint::from_state(&run.state);
         self.inner.set_status(&run.id, RunStatus::Running);
-        tokio::spawn(drive(self.inner.clone(), run, flow, cp, None));
+        tokio::spawn(drive(self.inner.clone(), run, flow, cp, None, driver));
         Ok(())
     }
 
@@ -280,24 +297,25 @@ impl FlowRunner for Engine {
     }
 
     async fn cancel(&self, run_id: &str) -> Result<(), RunnerError> {
-        let token = self.inner.cancels.lock().ok().and_then(|m| m.get(run_id).cloned());
+        // Signal an active driver first, then serialize manual cancellation of a paused run
+        // with any concurrent approval or timeout that is trying to resume it.
         match self.current_status(run_id).await {
             None => return Err(RunnerError::RunNotFound(run_id.into())),
-            Some(RunStatus::Waiting | RunStatus::CapReached) => {
-                // No driver is running: finish the run here.
-                if let Ok(Some(mut run)) = self.inner.services.store.get_run(run_id).await {
-                    run.status = RunStatus::Cancelled;
-                    run.finished_at = Some(self.inner.services.clock.now());
-                    let _ = self.inner.services.store.put_run(&run).await;
-                    self.inner.bus.emit(run_id, None, RunEventKind::RunCancelled {}).await;
-                    self.inner.set_status(run_id, RunStatus::Cancelled);
-                }
-            }
-            Some(_) => {
-                if let Some(t) = token {
-                    t.cancel();
-                }
-            }
+            Some(status) if status.is_terminal() => return Ok(()),
+            Some(_) => {}
+        }
+        let control = self.inner.control(run_id);
+        control.cancel.cancel();
+        let _driver = control.driver.lock_owned().await;
+        let mut run = self.load_run(run_id).await?;
+        if matches!(run.status, RunStatus::Waiting | RunStatus::CapReached) {
+            run.status = RunStatus::Cancelled;
+            run.finished_at = Some(self.inner.services.clock.now());
+            self.inner.services.store.put_run(&run).await.map_err(|e| RunnerError::Other(e.to_string()))?;
+            self.inner.bus.emit(run_id, None, RunEventKind::RunCancelled {}).await;
+            self.inner.set_status(run_id, RunStatus::Cancelled);
+        } else {
+            self.inner.release_idle_control(run_id);
         }
         Ok(())
     }

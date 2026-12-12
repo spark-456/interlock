@@ -21,7 +21,8 @@ pub struct EngineGate {
 impl ApprovalGate for EngineGate {
     async fn request(&self, run: &RunInfo, spec: ApprovalSpec) -> Result<String, NodeError> {
         let id = il_sdk::id("apr");
-        let channels = if spec.channels.is_empty() { vec!["inapp".to_string()] } else { spec.channels.clone() };
+        // Test runs must still pause for review, without contacting a connected workspace.
+        let channels = if run.test || spec.channels.is_empty() { vec!["inapp".to_string()] } else { spec.channels };
         let expires_at = match spec.timeout_hours {
             Some(hours) if hours.is_finite() && hours > 0.0 && hours <= 876_000.0 => {
                 Some(self.clock.now() + chrono::Duration::milliseconds((hours * 3_600_000.0).round() as i64))
