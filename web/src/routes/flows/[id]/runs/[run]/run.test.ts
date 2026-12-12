@@ -31,7 +31,7 @@ describe('run view', () => {
 
   it('folds the recorded run into steps, clips and the approval', () => {
     const v = replay(events as RunEvent[]);
-    expect(v).toMatchObject({ status: 'succeeded', trigger: 'trigger.schedule', ms: 48200, costUsd: 0.011 });
+    expect(v).toMatchObject({ status: 'succeeded', trigger: 'replay', ms: 48200, costUsd: 0.011 });
     expect(v.steps).toHaveLength(18);
     expect(v.steps.every((s) => s.status === 'succeeded')).toBe(true);
     expect(v.steps.find((s) => s.nodeId === 'n_resize')?.count).toBe(9);

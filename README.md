@@ -62,7 +62,7 @@ Interlock builds the flow, tests it, fixes it, and hands you an API, an MCP serv
 <td><img src="docs/media/publish.png" alt="Publish page with API, MCP server and chat widget"><br><sub><b>Publish.</b> API, MCP (Claude Code, Codex, Cursor, VS Code) and widget.</sub></td>
 </tr>
 <tr>
-<td><img src="docs/media/templates.png" alt="Template gallery"><br><sub><b>Templates.</b> Ten ready-made flows to start from.</sub></td>
+<td><img src="docs/media/templates.png" alt="Template gallery"><br><sub><b>Templates.</b> Eleven ready-made flows to start from.</sub></td>
 <td><img src="docs/media/connections.png" alt="Connections page"><br><sub><b>Connections.</b> Google sign-in, bot tokens and API keys, encrypted at rest.</sub></td>
 </tr>
 </table>
@@ -122,6 +122,16 @@ Open http://localhost:5173. Set keys as environment variables, never in files:
 | `OPENROUTER_API_KEY`, `GROQ_API_KEY` | Optional model fallbacks |
 
 No keys at all? `pnpm -C web dev` with `VITE_FIXTURES=1` runs the whole UI on recorded data, and every test runs offline with `IL_PROVIDERS=fake`.
+
+### Try a workflow locally
+
+Start the server with `IL_PROVIDERS=fake` and use **Templates** to search by app, goal or workflow name. **Use template** creates an independent copy. **View replay** shows a recorded example. Click **Test run** in the editor to run your own copy with sample inputs and simulated sends.
+
+- **Social launch posts** drafts an announcement. Open **Review approvals**, edit the post and approve it to inspect the Bluesky request and copy the LinkedIn and X previews. Rejection ends the run. Unanswered requests expire after 24 hours and follow the rejection path.
+- **Weekly product promos** needs FFmpeg and FFprobe. Check each product’s three video sizes and edit its post before approving. The recorded generator uses placeholder footage. Instagram, TikTok and LinkedIn are preview-only.
+- **Support inbox replies** and **Larkspur support agent** demonstrate an inbox automation and a chat app. Replace sample knowledge, accounts and destinations before using your own data.
+
+To receive real launch events, configure a model and a Bluesky app password, check the destination and activate the flow. Copy the private URL from **Receive an announcement** and send an HTTP POST with `Content-Type: application/json` and a body such as `{"announcement":"Our linen tote launches Friday."}`. Missing or blank announcements fail before drafting. Approving a live request publishes to Bluesky. LinkedIn and X remain previews.
 
 ### Use an OpenAI-compatible model server
 

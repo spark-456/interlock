@@ -37,6 +37,7 @@
   api.nodes().then((c) => (manifests = c.nodes), () => {});
   let missing = $state(false);
   let cancelling = $state(false);
+  const replay = $derived(view.trigger === 'replay');
   const sub = runEvents(runId, (e) => {
     run = reduceRun(run, e);
     view = reduceView(view, e);
@@ -71,7 +72,7 @@
   )?.id);
   let loadFailed = $state(false);
   $effect(() => {
-    if (!missingApproval) return;
+    if (replay || !missingApproval) return;
     let stale = false;
     loadFailed = false;
     api.approvals().then((list) => {
@@ -113,13 +114,13 @@
   };
 </script>
 
-<svelte:head><title>Run · {flow?.name ?? 'Interlock'}</title></svelte:head>
+<svelte:head><title>{replay ? 'Replay' : 'Run'} · {flow?.name ?? 'Interlock'}</title></svelte:head>
 
 <div class="screen">
-  <TopBar title="Run" crumb={{ href: `/flows/${flowId}`, label: flow?.name ?? 'Flow' }} back="/flows/{flowId}">
+  <TopBar title={replay ? 'Replay' : 'Run'} crumb={{ href: `/flows/${flowId}`, label: flow?.name ?? 'Flow' }} back="/flows/{flowId}">
     {#snippet status()}<StatusPill tone={RUN[view.status][0]} label={RUN[view.status][1]} size={26} />{/snippet}
     {#snippet actions()}
-      {#if view.status === 'running' || view.status === 'waiting'}
+      {#if view.trigger && !replay && (view.status === 'running' || view.status === 'waiting')}
         <Button size="s" icon="stop" loading={cancelling} onclick={cancel}>Cancel run</Button>
       {/if}
     {/snippet}
@@ -135,11 +136,14 @@
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be keyboard reachable) -->
     <aside aria-label="Run details" tabindex="0">
+      {#if replay}
+        <p class="replay" role="note"><strong>Recorded run.</strong> Viewing this replay won’t send messages or publish posts.</p>
+      {/if}
       <dl class="summary">
         <div><dt>Status</dt><dd>{RUN[view.status][1]}</dd></div>
         <div><dt>Started by</dt><dd>{view.trigger ?? '—'}</dd></div>
         <div><dt>Duration</dt><dd class="mono">{view.ms !== undefined ? clock(view.ms) : '—'}</dd></div>
-        <div><dt>Cost</dt><dd class="mono">{view.costUsd !== undefined ? usd(view.costUsd) : '—'}</dd></div>
+        <div><dt>{replay ? 'Recorded cost' : 'Cost'}</dt><dd class="mono">{view.costUsd !== undefined ? usd(view.costUsd) : '—'}</dd></div>
       </dl>
       {#if view.status === 'capped'}
         <Banner kind="cap">{view.error}. The run stopped instead of spending more.</Banner>
@@ -152,7 +156,7 @@
         {@const approval = approvals.find((a) => a.id === request.id)}
         {#if request.decision}
           <p class="decided" class:rejected={request.decision === 'reject'}>{request.decision === 'approve' ? 'Approved' : 'Rejected'}{request.by ? ` by ${request.by}` : ''} at “{name(request.nodeId)}”.</p>
-        {:else if view.status === 'waiting' && approval}
+        {:else if !replay && view.status === 'waiting' && approval}
           <ApprovalCard {approval} ondecided={(d, message) => markDecided(request.id, d, message)} />
         {/if}
       {/each}
@@ -203,6 +207,7 @@
 
 <style>
   .missing { margin: var(--s-4); color: var(--error-text); }
+  .replay { margin: 0; padding: var(--s-3); border-radius: var(--r-card); background: var(--surface-2); font: var(--t-small); }
   .screen { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
   .body { flex: 1 1 auto; min-height: 0; display: flex; }
   .stage { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; }

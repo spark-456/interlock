@@ -40,7 +40,7 @@ export function checklist(flows: FlowSummary[], connections: ConnectionSummary[]
       label: 'Run a test',
       hint: 'Try it with sample data. Nothing is sent for real.',
       href: !flow ? '/new' : flow.kind === 'app' ? `/flows/${flow.id}/chat` : `/flows/${flow.id}`,
-      done: flows.some((f) => f.lastRun !== null)
+      done: flows.some((f) => f.lastRun && !f.lastRun.replay)
     },
     {
       id: 'live',

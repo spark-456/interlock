@@ -25,6 +25,11 @@ describe('flows list', () => {
     expect(sparkPoints([0, 2], 10, 10)).toBe('0.0,9.0 10.0,1.0');
   });
 
+  it('Q43 excludes recorded examples from the activity chart', () => {
+    const today = run(now.toISOString());
+    expect(perDay([today, { ...today, replay: true }], 2, now)).toEqual([0, 1]);
+  });
+
   it('scales node positions into the thumbnail and links edges', () => {
     const node = (id: string, x: number, y: number) => ({
       id, type: 'ai.write', typeVersion: 1, name: id, position: { x, y }, group: null, settings: {}, credentials: {}, disabled: false, notes: null

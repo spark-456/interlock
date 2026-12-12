@@ -29,6 +29,12 @@ describe('checklist', () => {
     expect(done([flow('a', { active: true })])).toMatchObject({ test: false, live: true });
   });
 
+  it('Q43 copying a recorded example leaves the test step open until a real run exists', () => {
+    const copy = flow('copy', { lastRun: { ...run, replay: true } });
+    expect(done([copy])).toMatchObject({ build: true, test: false });
+    expect(done([copy, flow('tested', { lastRun: run })]).test).toBe(true);
+  });
+
   it('sends an AI app to the playground and an automation to the editor', () => {
     const app = checklist([flow('auto'), flow('app', { kind: 'app' })], []);
     expect(app.find((s) => s.id === 'test')?.href).toBe('/flows/app/chat');

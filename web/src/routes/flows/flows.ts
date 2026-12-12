@@ -17,6 +17,7 @@ export function perDay(runs: RunSummary[], days: number, now: Date): number[] {
   const counts = new Array<number>(days).fill(0);
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   for (const r of runs) {
+    if (r.replay) continue;
     const t = new Date(r.startedAt);
     const age = Math.round((today - Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate())) / 86_400_000);
     if (age >= 0 && age < days) counts[days - 1 - age]! += 1;

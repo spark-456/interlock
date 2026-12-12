@@ -64,7 +64,8 @@ test('Escape ends the tour, and Help brings back the checklist and the welcome',
 
   await page.getByRole('button', { name: 'Help' }).click();
   const help = page.getByRole('dialog', { name: 'Getting started' });
-  await expect(help.getByText('4 of 4 done')).toBeVisible();
+  await expect(help.getByText('3 of 4 done')).toBeVisible();
+  await expect(help.getByRole('link', { name: /Run a test \(to do\)/ })).toBeVisible();
   await expect(help.getByRole('link', { name: /Connect an app/ })).toHaveAttribute('href', '/connections');
 
   await help.getByRole('button', { name: 'Take the tour' }).click();
@@ -82,7 +83,7 @@ test('on a phone, Settings has the tour and the checklist', async ({ page }) => 
   await page.goto('/settings');
   await page.getByRole('dialog', { name: 'Welcome to Interlock' }).getByRole('button', { name: 'Skip for now' }).click();
   const section = page.getByRole('region', { name: 'Getting started' }).first();
-  await expect(section.getByText('4 of 4 done')).toBeVisible();
+  await expect(section.getByText('3 of 4 done')).toBeVisible();
   await section.getByRole('button', { name: 'Take the tour' }).click();
   await expect(page.getByRole('dialog', { name: 'Say what it should do' })).toBeVisible();
   await expect(page).toHaveURL(/\/new$/);

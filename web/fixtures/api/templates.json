@@ -60,10 +60,23 @@
       "linkedin",
       "sheets",
       "shopify",
+      "slack",
       "tiktok",
       "youtube"
     ],
     "hasRecordedRun": true
+  },
+  {
+    "id": "tpl_social_launch",
+    "name": "Social launch posts",
+    "description": "Turn a launch announcement from a webhook into a social post. Review it before posting to Bluesky and previewing it for LinkedIn and X.",
+    "kind": "automation",
+    "apps": [
+      "bluesky",
+      "linkedin",
+      "x"
+    ],
+    "hasRecordedRun": false
   },
   {
     "id": "tpl_support_agent",
