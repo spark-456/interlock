@@ -123,15 +123,16 @@ fn finish_state(config: Config, mut services: Services, store: Option<Arc<Sqlite
         runner.clone(),
         il_engine::NodeLookup::default(),
     ));
-    let architect = Arc::new(
-        il_architect::Architect::new_with_fake_templates(
-            services.clone(),
-            runner.clone(),
-            il_architect::catalog::Catalog::registered(),
-            config.providers == "fake",
-        )
-        .with_caps(config.section("caps").unwrap_or_default()),
-    );
+    let mut architect =
+        il_architect::Architect::new(services.clone(), runner.clone(), il_architect::catalog::Catalog::registered())
+            .with_caps(config.section("caps").unwrap_or_default());
+    if config.providers == "fake" {
+        architect = architect.with_offline_templates(crate::api::templates::Library {
+            dir: config.server.templates_dir.clone(),
+            services: services.clone(),
+        });
+    }
+    let architect = Arc::new(architect);
     AppState {
         config: Arc::new(config),
         services,

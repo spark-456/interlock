@@ -18,7 +18,7 @@ fn every_template_validates_against_the_catalog() {
         assert!(flow.meta.goal.as_deref().is_some_and(|g| !g.is_empty()), "{} needs a goal", path.display());
         count += 1;
     }
-    assert_eq!(count, 10, "the gallery has ten templates (MK-2)");
+    assert_eq!(count, 11, "the original gallery plus social launch posts (Q43)");
 }
 
 #[test]
@@ -75,6 +75,50 @@ async fn call(app: &axum::Router, method: &str, path: &str) -> serde_json::Value
     let resp = app.clone().oneshot(req).await.unwrap();
     assert!(resp.status().is_success(), "{method} {path}: {}", resp.status());
     serde_json::from_slice(&axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn q43_launch_webhook_ignores_invalid_input_and_never_posts_a_rejected_draft() {
+    use axum::{body::Body, http::Request};
+    use il_core::{ApprovalDecision, Decision, RunStatus};
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/templates");
+    let config = il_server::Config::from_value(json!({"server":{"templates_dir":dir}})).unwrap();
+    let state = il_server::build_state(config);
+    let router = il_server::app(state.clone());
+    let flow = call(&router, "POST", "/api/templates/tpl_social_launch/use").await;
+    let path = format!("/api/flows/{}", flow["id"].as_str().unwrap());
+    let hooks = call(&router, "GET", &format!("{path}/hooks")).await;
+    let hook = hooks[0]["path"].as_str().unwrap();
+    call(&router, "POST", &format!("{path}/activate")).await;
+    for announcement in ["  ", "The new print collection is here."] {
+        let request = Request::post(hook)
+            .header("content-type", "application/json")
+            .body(Body::from(json!({"announcement":announcement}).to_string()))
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 202);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let response: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let id = response["runId"].as_str().unwrap();
+        let status = state.engine.wait(id).await;
+        let pending = call(&router, "GET", "/api/approvals").await;
+        if announcement.trim().is_empty() {
+            assert_eq!(status, RunStatus::Failed);
+            assert_eq!(pending, json!([]));
+            continue;
+        }
+        assert_eq!(status, RunStatus::Waiting);
+        assert_eq!(pending[0]["payload"]["post"], announcement);
+        let reject = ApprovalDecision { decision: Decision::Reject, payload: None, comment: None };
+        state.runner.decide(pending[0]["id"].as_str().unwrap(), reject, None).await.unwrap();
+        assert_eq!(state.engine.wait(id).await, RunStatus::Succeeded);
+        let steps = state.services.store.node_runs(id).await.unwrap();
+        assert!(steps.iter().all(|n| !matches!(n.node_id.as_str(), "n_bluesky" | "n_linkedin" | "n_x")));
+    }
+    call(&router, "POST", &format!("{path}/deactivate")).await;
 }
 
 #[tokio::test]

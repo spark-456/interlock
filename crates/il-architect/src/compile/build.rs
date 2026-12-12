@@ -11,7 +11,7 @@ use il_core::dto::{AskDiff, AttachmentKind, AttachmentRole, BuildAnswers, BuildR
 use il_core::events::{BuildNodeStatus, BuildQuestion, StageStatus};
 use il_core::{BuildEvent, BuildEventKind, Flow, FlowKind, Json};
 use il_sdk::Services;
-use il_sdk::services::architect::{ArchitectError, ArchitectService};
+use il_sdk::services::architect::{ArchitectError, ArchitectService, OfflineTemplates};
 use il_sdk::services::metering::{ModelCallContext, with_model_context};
 use il_sdk::services::runner::FlowRunner;
 use il_sdk::services::store::{SpendEntry, SpendScope};
@@ -27,10 +27,6 @@ use crate::testfix::{Failure, MAX_FIX_ROUNDS, fix_request, smoke};
 /// How long a build waits for answers to its questions.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-fn words(text: &str) -> BTreeSet<String> {
-    text.split(|c: char| !c.is_alphanumeric()).filter(|word| word.len() >= 3).map(str::to_lowercase).collect()
-}
-
 /// The architect service: builds run in the background and persist their events to the store.
 #[derive(Clone)]
 pub struct Architect {
@@ -41,7 +37,7 @@ struct Inner {
     services: Services,
     runner: Arc<dyn FlowRunner>,
     catalog: Catalog,
-    fake_templates: bool,
+    templates: Option<Box<dyn OfflineTemplates>>,
     /// Daily caps a build must be under to start; none in tests.
     caps: Option<BuildCaps>,
     /// Builds waiting for answers, by build id.
@@ -51,18 +47,16 @@ struct Inner {
 impl Architect {
     /// An architect that may use the node types in `catalog` and test-runs flows with `runner`.
     pub fn new(services: Services, runner: Arc<dyn FlowRunner>, catalog: Catalog) -> Self {
-        Self::new_with_fake_templates(services, runner, catalog, false)
+        let inner = Inner { services, runner, catalog, templates: None, caps: None, waiting: Mutex::default() };
+        Self { inner: Arc::new(inner) }
     }
 
-    /// Uses the workspace's seeded templates for offline builds when `fake_templates` is true.
-    pub fn new_with_fake_templates(
-        services: Services,
-        runner: Arc<dyn FlowRunner>,
-        catalog: Catalog,
-        fake_templates: bool,
-    ) -> Self {
-        let inner = Inner { services, runner, catalog, fake_templates, caps: None, waiting: Mutex::default() };
-        Self { inner: Arc::new(inner) }
+    /// Uses a template source instead of model generation for offline builds.
+    pub fn with_offline_templates(mut self, source: impl OfflineTemplates + 'static) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.templates = Some(Box::new(source));
+        }
+        self
     }
 
     /// Refuses to start builds once the workspace's or everyone's spend today reaches `caps`.
@@ -114,7 +108,7 @@ impl ArchitectService for Architect {
 
     async fn ask(&self, flow: &Flow, message: &str, focus: &[String]) -> Result<AskDiff, ArchitectError> {
         // The offline model can't edit a flow; its echo came back as "the flow needs a trigger step".
-        if self.inner.fake_templates {
+        if self.inner.templates.is_some() {
             return Err(ArchitectError::Failed(
                 "Ask Interlock needs the AI models, which are off in offline mode. Edit the steps directly, or                  start Interlock with your model keys."
                     .into(),
@@ -248,8 +242,11 @@ impl Inner {
         let apis = super::attach::api_specs(&self.services, &req.attachments).await;
         let mut brief = self.brief(ev, req, &instructions, &apis).await;
         ev.log("Planning the steps. This can take a minute.").await;
-        let mut compiled = if self.fake_templates {
-            self.compile_template(ws, &req.goal).await?
+        let mut recording = None;
+        let mut compiled = if let Some(source) = &self.templates {
+            let (id, template) = source.select(ws, req).await?;
+            recording = Some((source, id));
+            self.compile_template(&template, &req.goal)?
         } else {
             self.compile_or_retry(ev, &req.goal, &brief, true).await?
         };
@@ -283,6 +280,9 @@ impl Inner {
         }
         self.stream(ev, &flow).await;
         self.services.store.put_flow(&flow).await.map_err(|e| format!("could not save the flow: {e}"))?;
+        if let Some((source, id)) = recording {
+            source.import_recording(&id, &flow).await?;
+        }
         let flow_id = flow.id.clone();
         ev.stage("test").await;
         self.test_and_fix(ev, *flow, &sample, &brief).await;
@@ -309,22 +309,8 @@ impl Inner {
         }
     }
 
-    async fn compile_template(&self, ws: &str, goal: &str) -> Result<Compiled, String> {
-        let goal_words = words(goal);
-        let flows = self.services.store.list_flows(ws).await.map_err(|e| e.to_string())?;
-        let template = flows
-            .into_iter()
-            .filter(|flow| flow.meta.created_by.as_deref() == Some("template"))
-            .max_by(|a, b| {
-                let score = |flow: &Flow| {
-                    goal_words
-                        .intersection(&words(&format!("{} {}", flow.name, flow.meta.goal.as_deref().unwrap_or(""))))
-                        .count()
-                };
-                score(a).cmp(&score(b)).then_with(|| b.name.cmp(&a.name))
-            })
-            .ok_or_else(|| "no seeded templates are available for an offline build".to_string())?;
-        let draft: Draft = serde_json::from_value(to_draft(&template)).map_err(|e| e.to_string())?;
+    fn compile_template(&self, template: &Flow, goal: &str) -> Result<Compiled, String> {
+        let draft: Draft = serde_json::from_value(to_draft(template)).map_err(|e| e.to_string())?;
         let flow = assemble(&draft, &self.catalog, goal);
         let issues = crate::validate::validate(&flow, &self.catalog);
         if !issues.is_empty() {
@@ -447,7 +433,11 @@ impl Inner {
             failures.extend(appkit::missing_guardrails(flow, &self.catalog));
             return (passed, failures);
         }
-        let failures = smoke(self.runner.as_ref(), self.services.store.as_ref(), &flow.id, sample).await;
+        // With no explicit input the engine loads the trigger's sample items, including their files.
+        let use_trigger = self.templates.is_some()
+            && flow.nodes.iter().any(|n| n.settings["sampleItems"].as_array().is_some_and(|a| !a.is_empty()));
+        let failures =
+            smoke(self.runner.as_ref(), self.services.store.as_ref(), &flow.id, (!use_trigger).then_some(sample)).await;
         (u32::from(failures.is_empty()), failures)
     }
 

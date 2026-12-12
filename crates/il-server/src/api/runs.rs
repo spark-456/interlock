@@ -59,7 +59,7 @@ async fn events(
     Query(q): Query<After>,
     headers: HeaderMap,
 ) -> ApiResult<impl IntoResponse> {
-    owned_run(&state, &ws, &id).await?;
+    let replay = owned_run(&state, &ws, &id).await?.replay;
     let mut last = sse::cursor(q.after, &headers);
     let (tx, rx) = mpsc::channel(256);
     // Subscribe before reading history so nothing falls in the gap; duplicates are dropped by seq.
@@ -67,7 +67,13 @@ async fn events(
     let history = state.services.store.run_events(&id, last).await.map_err(ApiErr::internal)?;
     tokio::spawn(async move {
         let mut done = false;
-        for ev in history {
+        for mut ev in history {
+            // Older stored recordings retained their original trigger.
+            if replay {
+                if let il_core::RunEventKind::RunStarted { trigger, .. } = &mut ev.kind {
+                    *trigger = "replay".into();
+                }
+            }
             last = ev.seq;
             done |= is_terminal(&ev);
             if tx.send(sse::frame(ev.seq, &ev)).await.is_err() {

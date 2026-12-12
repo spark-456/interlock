@@ -8,7 +8,7 @@ mod runs;
 mod session;
 mod signin;
 mod sse;
-mod templates;
+pub(crate) mod templates;
 mod usage;
 
 use axum::Json;
