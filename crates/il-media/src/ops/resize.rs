@@ -106,7 +106,7 @@ impl NodeExecutor for MediaResize {
                 "-i".into(),
                 source.as_os_str().into(),
                 "-vf".into(),
-                filter.into(),
+                format!("{filter},setsar=1").into(),
                 "-c:v".into(),
                 "libx264".into(),
                 "-preset".into(),
