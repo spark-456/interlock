@@ -88,41 +88,104 @@ impl TriggerNode for AppGmailNewEmail {
 struct GmailPoller;
 
 const PAGE_SIZE: usize = 100;
+const MAX_PAGES: usize = 5;
 // Leave room for archived IDs even when older messages backfill a full page.
 const CURSOR_LIMIT: usize = 2 * PAGE_SIZE;
 
-/// Gmail returns newest first. Remember the whole page so archiving its first
-/// message doesn't make every older message look new on the next poll.
-fn poll_window<'a>(response: &'a Value, cursor: Option<&'a Value>) -> (Vec<&'a str>, Value) {
-    let mut recent = Vec::new();
-    for id in response["messages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .take(PAGE_SIZE)
-        .filter_map(|message| super::common::id(message["id"].as_str()?).ok())
-    {
-        if !recent.contains(&id) {
-            recent.push(id);
+/// Gmail returns newest first. Record the first previously seen ID and keep
+/// the rest of its page, in case the newest message is archived before the next poll.
+struct Scan<'a> {
+    previous: Vec<&'a str>,
+    ids: Vec<String>,
+    boundary: Option<usize>,
+}
+
+impl<'a> Scan<'a> {
+    fn new(cursor: Option<&'a Value>) -> Self {
+        let (previous, boundary) = match cursor {
+            Some(Value::String(id)) => (vec![id.as_str()], None), // Legacy single-ID cursor.
+            Some(Value::Array(ids)) => (ids.iter().filter_map(Value::as_str).take(CURSOR_LIMIT).collect(), None),
+            // Even an empty first page is a baseline. Deliver the next arrival.
+            _ => (Vec::new(), Some(0)),
+        };
+        Self { previous, ids: Vec::new(), boundary }
+    }
+
+    fn page<'p>(&mut self, response: &'p Value) -> Result<Option<&'p str>, NodeError> {
+        let messages = match response.get("messages") {
+            Some(Value::Array(messages)) if messages.len() <= PAGE_SIZE => messages.as_slice(),
+            None if response.is_object() => &[],
+            _ => return Err(NodeError::Failed("Invalid Gmail message list".into())),
+        };
+        for id in messages.iter().filter_map(|message| super::common::id(message["id"].as_str()?).ok()) {
+            if self.previous.contains(&id) {
+                self.boundary.get_or_insert(self.ids.len());
+            }
+            if !self.ids.iter().any(|seen| seen == id) {
+                self.ids.push(id.to_owned());
+            }
+        }
+        if self.boundary.is_some() {
+            return Ok(None);
+        }
+        match response.get("nextPageToken") {
+            None => Ok(None),
+            Some(Value::String(token)) if !token.is_empty() => Ok(Some(token)),
+            _ => Err(NodeError::Failed("Invalid Gmail page token".into())),
         }
     }
-    let previous = match cursor {
-        Some(Value::String(id)) => vec![id.as_str()], // Legacy single-ID cursor.
-        Some(Value::Array(ids)) => ids.iter().filter_map(Value::as_str).collect(),
-        // Even an empty first page is a baseline. Deliver the next arrival.
-        _ => return (Vec::new(), json!(recent)),
-    };
-    let unseen = recent.iter().copied().take_while(|id| !previous.contains(id)).collect();
-    // Keep recently archived IDs when there is room, including across an empty poll.
-    for id in previous {
-        if recent.len() == CURSOR_LIMIT {
-            break;
+
+    fn finish(mut self) -> (Vec<String>, Value) {
+        let mut recent: Vec<_> = self.ids.iter().take(CURSOR_LIMIT).map(String::as_str).collect();
+        for id in self.previous {
+            if recent.len() == CURSOR_LIMIT {
+                break;
+            }
+            if !id.is_empty() && !recent.contains(&id) {
+                recent.push(id);
+            }
         }
-        if !id.is_empty() && !recent.contains(&id) {
-            recent.push(id);
+        let cursor = json!(recent);
+        if let Some(n) = self.boundary {
+            self.ids.truncate(n);
         }
+        (self.ids, cursor)
     }
-    (unseen, json!(recent))
+}
+
+async fn get_json(ctx: &TriggerCtx, token: &str, url: &str) -> Result<Value, NodeError> {
+    ctx.services
+        .http
+        .get(url)
+        .map_err(|e| NodeError::Failed(e.to_string()))?
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|e| NodeError::Retryable(e.without_url().to_string()))?
+        .error_for_status()
+        .map_err(|e| NodeError::Failed(e.without_url().to_string()))?
+        .json()
+        .await
+        .map_err(|e| NodeError::Failed(e.without_url().to_string()))
+}
+
+async fn new_ids(
+    ctx: &TriggerCtx,
+    token: &str,
+    url: &url::Url,
+    cursor: Option<&Value>,
+) -> Result<(Vec<String>, Value), NodeError> {
+    let mut scan = Scan::new(cursor);
+    let mut page_url = url.clone();
+    for _ in 0..MAX_PAGES {
+        let response = get_json(ctx, token, page_url.as_str()).await?;
+        let Some(next) = scan.page(&response)? else {
+            return Ok(scan.finish());
+        };
+        page_url = url.clone();
+        page_url.query_pairs_mut().append_pair("pageToken", next);
+    }
+    Err(NodeError::Failed("Gmail scan exceeded five pages. Narrow the search or label.".into()))
 }
 
 #[async_trait]
@@ -142,38 +205,11 @@ impl Poller for GmailPoller {
         if let Some(query) = ctx.settings["query"].as_str() {
             url.query_pairs_mut().append_pair("q", query);
         }
-        let response: Value = ctx
-            .services
-            .http
-            .get(url.as_str())
-            .map_err(|e| NodeError::Failed(e.to_string()))?
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|e| NodeError::Retryable(e.to_string()))?
-            .error_for_status()
-            .map_err(|e| NodeError::Failed(e.to_string()))?
-            .json()
-            .await
-            .map_err(|e| NodeError::Failed(e.to_string()))?;
-        let (unseen, next) = poll_window(&response, cursor.as_ref());
-        let mut items = Vec::new();
+        let (unseen, next) = new_ids(ctx, token, &url, cursor.as_ref()).await?;
+        let mut items = Vec::with_capacity(unseen.len());
         for id in unseen.into_iter().rev() {
-            let detail: Value = ctx
-                .services
-                .http
-                .get(&format!("{base}/gmail/v1/users/me/messages/{id}?format=full"))
-                .map_err(|e| NodeError::Failed(e.to_string()))?
-                .bearer_auth(token)
-                .send()
-                .await
-                .map_err(|e| NodeError::Retryable(e.to_string()))?
-                .error_for_status()
-                .map_err(|e| NodeError::Failed(e.to_string()))?
-                .json()
-                .await
-                .map_err(|e| NodeError::Failed(e.to_string()))?;
-            items.push(payload::item(id, detail));
+            let detail = get_json(ctx, token, &format!("{base}/gmail/v1/users/me/messages/{id}?format=full")).await?;
+            items.push(payload::item(&id, detail));
         }
         Ok((items, Some(next)))
     }
@@ -182,183 +218,4 @@ impl Poller for GmailPoller {
 inventory::submit! { NodeFactory::new(|| Box::new(AppGmailNewEmail)) }
 
 #[cfg(test)]
-mod tests {
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use il_sdk::{
-        TriggerCtx,
-        poll::Poller,
-        services::Credential,
-        testkit::{FakeRunner, FakeServices},
-    };
-    use serde_json::json;
-    use std::{collections::BTreeMap, sync::Arc};
-    use tokio_util::sync::CancellationToken;
-    use wiremock::{
-        Mock, MockServer, ResponseTemplate,
-        matchers::{method, path, query_param},
-    };
-
-    #[test]
-    fn manifest_is_valid() {
-        il_sdk::testkit::assert_manifest_valid(&super::AppGmailNewEmail);
-    }
-
-    fn trigger(server: &MockServer) -> TriggerCtx {
-        let fakes = FakeServices::default();
-        fakes.store.add_credential(Credential {
-            id: "cred".into(),
-            app: "google".into(),
-            secret: json!({"access_token":"test"}),
-            meta: json!({}),
-        });
-        TriggerCtx {
-            flow_id: "flow".into(),
-            workspace_id: "ws".into(),
-            node_id: "n".into(),
-            settings: json!({"_base":server.uri()}),
-            credential_ids: BTreeMap::from([("google".into(), "cred".into())]),
-            services: fakes.services(),
-            runner: Arc::new(FakeRunner::default()),
-            cancel: CancellationToken::new(),
-        }
-    }
-
-    #[tokio::test]
-    async fn c01_gmail_poller_uses_cursor() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/gmail/v1/users/me/messages"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages":[{"id":"msg2"},{"id":"msg1"}]})))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/gmail/v1/users/me/messages/msg2"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"threadId":"thread2","snippet":"Hello"})))
-            .mount(&server)
-            .await;
-        let ctx = trigger(&server);
-        let (items, cursor) = super::GmailPoller.poll(&ctx, None).await.unwrap();
-        assert!(items.is_empty());
-        assert_eq!(cursor, Some(json!(["msg2", "msg1"])));
-        let (items, cursor) = super::GmailPoller.poll(&ctx, Some(json!("msg1"))).await.unwrap();
-        assert_eq!(items[0].json["messageId"], "msg2");
-        assert_eq!(cursor, Some(json!(["msg2", "msg1"])));
-    }
-
-    #[tokio::test]
-    async fn q46_gmail_maps_nested_plain_text_and_keeps_the_original_payload() {
-        let server = MockServer::start().await;
-        let text = "Can I return my order? 👕";
-        let payload = json!({
-            "mimeType":"multipart/mixed",
-            "headers":[{"name":"SUBJECT","value":"Order 42"},{"name":"from","value":"Mira <mira@example.com>"}],
-            "parts":[
-                {"mimeType":"text/plain","filename":"file.txt","body":{"data":URL_SAFE_NO_PAD.encode("attachment")}},
-                {"mimeType":"multipart/alternative","parts":[
-                    {"mimeType":"text/html","body":{"data":URL_SAFE_NO_PAD.encode("<b>Ignore</b>")}},
-                    {"mimeType":"text/plain","body":{"data":URL_SAFE_NO_PAD.encode(text)}}
-                ]}
-            ]
-        });
-        Mock::given(method("GET"))
-            .and(path("/gmail/v1/users/me/messages"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages":[{"id":"msg2"},{"id":"msg1"}]})))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/gmail/v1/users/me/messages/msg2"))
-            .and(query_param("format", "full"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "threadId":"thread2","snippet":"Can I","payload":payload
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-        let (items, _) = super::GmailPoller.poll(&trigger(&server), Some(json!("msg1"))).await.unwrap();
-        assert_eq!(
-            items[0].json,
-            json!({
-                "messageId":"msg2","threadId":"thread2","snippet":"Can I","payload":payload,
-                "subject":"Order 42","from":"Mira <mira@example.com>","body":text,"text":text
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn q46_gmail_delivers_the_first_message_after_an_empty_poll() {
-        let server = MockServer::start().await;
-        let list = "/gmail/v1/users/me/messages";
-        Mock::given(path(list))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .up_to_n_times(1)
-            .mount(&server)
-            .await;
-        Mock::given(path(list))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages":[{"id":"msg1"}]})))
-            .mount(&server)
-            .await;
-        Mock::given(path(format!("{list}/msg1")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"snippet":"partial preview"})))
-            .expect(1)
-            .mount(&server)
-            .await;
-        assert_deliveries(&server, &[0, 1, 0]).await;
-    }
-
-    #[tokio::test]
-    async fn q46_archiving_and_restoring_the_newest_message_never_redelivers_mail() {
-        let server = MockServer::start().await;
-        let list = "/gmail/v1/users/me/messages";
-        for messages in [
-            json!([{"id":"archived"},{"id":"older"}]),
-            json!([{"id":"fresh"},{"id":"older"}]),
-            json!([]),
-            json!([{"id":"archived"},{"id":"older"}]),
-        ] {
-            Mock::given(path(list))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({"messages":messages})))
-                .up_to_n_times(1)
-                .mount(&server)
-                .await;
-        }
-        Mock::given(path(format!("{list}/fresh")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"threadId":"new"})))
-            .expect(1)
-            .mount(&server)
-            .await;
-        assert_deliveries(&server, &[0, 1, 0, 0]).await;
-    }
-
-    #[test]
-    fn q46_cursor_stays_bounded_and_skips_invalid_or_duplicate_ids() {
-        let previous = json!((0..super::CURSOR_LIMIT).map(|n| n.to_string()).collect::<Vec<_>>());
-        let page = json!({"messages":[{"id":""},{"id":"bad/id"},{"id":"new"},{"id":"new"},{"id":"0"}]});
-        let (unseen, cursor) = super::poll_window(&page, Some(&previous));
-        assert_eq!(unseen, ["new"]);
-        assert_eq!(cursor.as_array().unwrap().len(), super::CURSOR_LIMIT);
-        assert_eq!(cursor[0], "new");
-    }
-
-    #[test]
-    fn q46_restoring_a_message_on_a_full_page_does_not_rerun_it() {
-        let page = |start: usize| {
-            let messages = (start..start + super::PAGE_SIZE).map(|n| json!({"id":n.to_string()})).collect::<Vec<_>>();
-            json!({"messages":messages})
-        };
-        let original = page(0);
-        let (_, cursor) = super::poll_window(&original, None);
-        let (_, after_archive) = super::poll_window(&page(1), Some(&cursor));
-        let (unseen, _) = super::poll_window(&original, Some(&after_archive));
-        assert!(unseen.is_empty());
-    }
-
-    async fn assert_deliveries(server: &MockServer, expected: &[usize]) {
-        let ctx = trigger(server);
-        for &count in expected {
-            assert_eq!(
-                il_sdk::poll::poll_once(&ctx, "app.gmail.new_email", "cursor", &super::GmailPoller).await.unwrap(),
-                count
-            );
-        }
-    }
-}
+mod tests;
