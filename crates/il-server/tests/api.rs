@@ -328,6 +328,27 @@ async fn q43_build_after_copy_uses_the_social_webhook_sample_for_review() {
     assert!(sample.is_string());
     assert_eq!(pending[0].payload["post"], *sample);
     assert_eq!(state.services.store.list_flows("ws_local").await.unwrap().len(), 2);
+    let request = &pending[0];
+    assert_eq!(request.message, "Test run. No post will be sent.");
+    let mut edited = request.payload.clone();
+    edited["post"] = json!("Our updated launch date is Friday.");
+    let decision = json!({"decision":"approve", "payload":edited});
+    let (status, _, _) =
+        call(&app, "POST", &format!("/api/approvals/{}/decide", request.id), Some(decision), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(state.engine.wait(&request.run_id).await, il_core::RunStatus::Succeeded);
+    let steps = state.services.store.node_runs(&request.run_id).await.unwrap();
+    for platform in ["x", "linkedin", "bluesky"] {
+        let step = steps.iter().find(|n| n.node_id == format!("n_{platform}")).unwrap();
+        let data = &step.output["out"][0].json;
+        if platform == "bluesky" {
+            assert!(data["testRun"]["skipped"].is_string());
+            assert_eq!(data["testRun"]["would"]["text"], edited["post"]);
+        } else {
+            assert_eq!(data["dryRun"]["platform"], platform);
+            assert_eq!(data["dryRun"]["preview"]["text"], edited["post"]);
+        }
+    }
 }
 
 #[tokio::test]
