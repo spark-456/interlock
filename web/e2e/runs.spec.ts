@@ -27,6 +27,27 @@ test('approves from the inbox with an edited payload', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Recent decisions' })).toContainText('Approved by you');
 });
 
+test('Q45 review blocks blank replies and shows the edited support message after approval', async ({ page }) => {
+  const approval = {
+    id: 'apr_fa', flowId: 'flw_support_inbox', runId: 'run_inbox', status: 'pending',
+    title: 'Review support reply', message: '', payload: { body: '' }
+  };
+  await page.route('**/fixtures/api/approvals.json*', (route) => route.fulfill({
+    contentType: 'text/javascript', body: `export default ${JSON.stringify([approval])}`
+  }));
+  await page.goto('/approvals');
+  const card = page.getByRole('article', { name: approval.title });
+  const body = card.getByLabel('What will be sent (you can edit it)');
+  const approve = card.getByRole('button', { name: 'Approve' });
+  await expect(body).toHaveValue('');
+  await body.fill('  ');
+  await expect(approve).toBeDisabled();
+  const reply = 'You can request a refund within 30 days of your invoice.';
+  await body.fill(reply);
+  await approve.click();
+  await expect(page.getByRole('region', { name: 'Recent decisions' })).toContainText(reply);
+});
+
 test('lists apps with their state and opens the connect drawer', async ({ page }) => {
   await page.goto('/connections');
   const apps = page.getByRole('list', { name: 'Apps' });
