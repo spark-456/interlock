@@ -140,12 +140,13 @@
       "typeVersion": 1,
       "name": "Cut for each platform",
       "position": {
-        "x": 1824,
+        "x": 2128,
         "y": 200
       },
       "group": "g_cut",
       "settings": {
-        "video": "{{ item.files.video }}",
+        "fit": "pad",
+        "video": "{{ item.files.captioned }}",
         "aspects": [
           "9:16",
           "1:1",
@@ -162,12 +163,12 @@
       "typeVersion": 1,
       "name": "Add captions",
       "position": {
-        "x": 2128,
+        "x": 1824,
         "y": 200
       },
       "group": "g_cut",
       "settings": {
-        "video": "{{ item.files.video }}",
+        "video": "{{ item.files.merged }}",
         "text": "{{ nodes.n_script.json.text }}"
       },
       "credentials": {},
@@ -185,8 +186,8 @@
       },
       "group": "g_post",
       "settings": {
-        "instructions": "Write a short post for Reels, TikTok, Shorts and LinkedIn. Friendly, no hashtags spam, max two hashtags.",
-        "input": "{{ item.title }}",
+        "instructions": "Write one friendly social post under 260 characters. Use up to two hashtags. Use only the product facts provided.",
+        "input": "{{ item.title }} — {{ item.description }} (USD {{ item.price }})",
         "tone": "friendly",
         "length": "short",
         "outputField": "post"
@@ -199,14 +200,15 @@
       "id": "n_approve",
       "type": "human.approval",
       "typeVersion": 1,
-      "name": "Approve in Slack",
+      "name": "Review each promo",
       "position": {
         "x": 2736,
         "y": 200
       },
       "group": "g_post",
       "settings": {
-        "title": "Approve this week's promo posts",
+        "message": "{{ item.post }}",
+        "title": "Approve promo for {{ item.title }}",
         "payload": "{{ item }}",
         "channels": [
           "inapp",
@@ -229,7 +231,8 @@
       },
       "group": "g_post",
       "settings": {
-        "video": "{{ item.files.clip_9x16 }}",
+        "video": "{{ item.files.clip_9x16.id }}",
+        "description": "{{ item.post }}",
         "title": "{{ item.title }}",
         "privacy": "private"
       },
@@ -331,7 +334,7 @@
       "id": "n_log",
       "type": "app.sheets.append_row",
       "typeVersion": 1,
-      "name": "Log in Google Sheets",
+      "name": "Log approval in Google Sheets",
       "position": {
         "x": 3040,
         "y": 700
@@ -342,7 +345,7 @@
         "sheet": "Log",
         "values": {
           "Product": "{{ item.title }}",
-          "Status": "posted"
+          "Status": "approved"
         }
       },
       "credentials": {},
@@ -429,31 +432,31 @@
       }
     },
     {
-      "id": "e_merge_resize",
+      "id": "e_merge_captions",
       "from": {
         "node": "n_merge",
         "port": "out"
       },
       "to": {
-        "node": "n_resize",
+        "node": "n_captions",
         "port": "in"
       }
     },
     {
-      "id": "e_resize_captions",
+      "id": "e_captions_resize",
       "from": {
-        "node": "n_resize",
+        "node": "n_captions",
         "port": "out"
       },
       "to": {
-        "node": "n_captions",
+        "node": "n_resize",
         "port": "in"
       }
     },
     {
-      "id": "e_captions_posts",
+      "id": "e_resize_posts",
       "from": {
-        "node": "n_captions",
+        "node": "n_resize",
         "port": "out"
       },
       "to": {

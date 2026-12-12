@@ -85,7 +85,8 @@ async fn every_template_test_runs_end_to_end_in_fake_mode() {
     let data = tempfile::tempdir().unwrap();
     config["server"]["templates_dir"] = root.join("fixtures/templates").to_str().unwrap().into();
     config["storage"]["path"] = data.path().to_str().unwrap().into();
-    let app = il_server::app(il_server::build_state(il_server::Config::from_value(config).unwrap()));
+    let state = il_server::build_state(il_server::Config::from_value(config).unwrap());
+    let app = il_server::app(state.clone());
     let ffmpeg = std::process::Command::new("ffprobe").arg("-version").output().is_ok();
     for template in call(&app, "GET", "/api/templates").await.as_array().unwrap() {
         let id = template["id"].as_str().unwrap();
@@ -111,6 +112,69 @@ async fn every_template_test_runs_end_to_end_in_fake_mode() {
         let ran = detail["nodeRuns"].as_array().unwrap();
         assert!(!ran.is_empty(), "{id} ran its steps, not an empty run");
         assert!(ran.iter().all(|n| n["status"] != "failed"), "{id}: {ran:?}");
+        if id == "tpl_promos" {
+            assert_eq!(status, "waiting");
+            check_promo_decisions(&app, &state, run["runId"].as_str().unwrap()).await;
+        }
+    }
+}
+
+/// Q42: exercise the second half of F-A with actual clips, mixed decisions and no connected accounts.
+async fn check_promo_decisions(app: &axum::Router, state: &il_server::AppState, id: &str) {
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use serde_json::json;
+    use tower::ServiceExt;
+
+    let pending = call(app, "GET", "/api/approvals").await;
+    let requests: Vec<_> = pending.as_array().unwrap().iter().filter(|a| a["runId"] == id).collect();
+    assert_eq!(requests.len(), 3);
+    let mut edited = requests[0]["payload"].clone();
+    edited["post"] = json!("Edited by the reviewer");
+    for (i, approval) in requests.iter().enumerate() {
+        assert_eq!(approval["channels"], json!(["inapp"]));
+        assert_eq!(approval["message"], approval["payload"]["post"]);
+        for key in ["clip_9x16", "clip_1x1", "clip_16x9"] {
+            assert_eq!(approval["payload"]["files"][key]["mime"], "video/mp4");
+        }
+        let body = match i {
+            0 => json!({"decision":"approve","payload":edited}),
+            1 => json!({"decision":"reject"}),
+            _ => json!({"decision":"approve"}),
+        };
+        let req = Request::post(format!("/api/approvals/{}/decide", approval["id"].as_str().unwrap()))
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        assert_eq!(app.clone().oneshot(req).await.unwrap().status(), StatusCode::ACCEPTED);
+    }
+    let status = tokio::time::timeout(std::time::Duration::from_secs(15), state.engine.wait(id)).await.unwrap();
+    let detail = call(app, "GET", &format!("/api/runs/{id}")).await;
+    assert_eq!(status, il_core::RunStatus::Succeeded, "{}", detail["run"]["error"]);
+    let runs = detail["nodeRuns"].as_array().unwrap();
+    for platform in ["instagram", "tiktok", "linkedin", "youtube", "bluesky", "discord", "log"] {
+        let step = runs.iter().find(|n| n["nodeId"] == format!("n_{platform}")).unwrap();
+        let output = step["output"]["out"].as_array().unwrap();
+        assert_eq!(output.len(), 2);
+        assert!(output.iter().all(|item| item["json"]["title"] != requests[1]["payload"]["title"]));
+        let item = output.iter().find(|item| item["json"]["title"] == edited["title"]).unwrap();
+        let data = &item["json"];
+        if matches!(platform, "instagram" | "tiktok" | "linkedin") {
+            let preview = &data["dryRun"]["preview"];
+            assert_eq!(data["dryRun"]["platform"], platform);
+            assert_eq!(preview["text"], edited["post"]);
+            let clip = if platform == "linkedin" { "clip_16x9" } else { "clip_9x16" };
+            assert_eq!(preview["media"]["id"], edited["files"][clip]["id"]);
+        } else {
+            assert!(data["testRun"]["skipped"].is_string());
+            let settings = &data["testRun"]["would"];
+            match platform {
+                "youtube" => assert_eq!(settings["description"], edited["post"]),
+                "bluesky" => assert_eq!(settings["text"], edited["post"]),
+                "discord" => assert_eq!(settings["content"], edited["post"]),
+                _ => assert_eq!(settings["values"]["Status"], "approved"),
+            }
+        }
     }
 }
 
