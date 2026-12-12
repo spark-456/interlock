@@ -145,6 +145,12 @@ impl FileStore for DiskFileStore {
         Ok((reference, Bytes::from(bytes)))
     }
 
+    async fn reference(&self, id: &str) -> Result<FileRef, FileError> {
+        let (file, path) = self.metadata(id).await?.ok_or_else(|| FileError::NotFound(id.to_owned()))?;
+        tokio::fs::metadata(path).await.map_err(file_backend)?;
+        Ok(file)
+    }
+
     async fn local_path(&self, id: &str) -> Result<PathBuf, FileError> {
         let (_, path) = self.metadata(id).await?.ok_or_else(|| FileError::NotFound(id.to_owned()))?;
         tokio::fs::metadata(&path).await.map_err(file_backend)?;
@@ -168,6 +174,8 @@ mod tests {
         let reference = files.put("hello.txt", "text/plain", Bytes::from_static(b"hello")).await.unwrap();
         assert_eq!(reference.preview_url.as_deref(), Some(format!("/api/files/{}", reference.id).as_str()));
         assert_eq!(files.get(&reference.id).await.unwrap().1, Bytes::from_static(b"hello"));
+        assert_eq!(files.reference(&reference.id).await.unwrap(), reference);
+        assert!(matches!(files.reference("missing").await, Err(FileError::NotFound(_))));
         assert!(files.local_path(&reference.id).await.unwrap().exists());
         assert!(matches!(files.get("missing").await, Err(FileError::NotFound(_))));
     }

@@ -2,6 +2,29 @@ use il_sdk::prelude::*;
 use il_sdk::services::FileStore;
 use il_sdk::testkit::NodeHarness;
 
+#[test]
+fn q42_dry_runs_execute_locally_even_during_a_test_run() {
+    for manifest in [
+        super::instagram::AppInstagramPostReel.manifest(),
+        super::tiktok::AppTiktokPost.manifest(),
+        super::linkedin::AppLinkedinPost.manifest(),
+        super::x::AppXPost.manifest(),
+    ] {
+        assert_eq!(manifest.status, NodeStatus::DryRun);
+        assert_eq!(manifest.side_effect, il_core::SideEffect::None, "{}", manifest.type_id);
+    }
+}
+
+#[tokio::test]
+async fn q42_rejects_other_workspaces_media_and_non_visual_attachments() {
+    for (owner, mime) in [("ws_other", "video/mp4"), ("ws_test", "application/pdf")] {
+        let node = NodeHarness::new(super::linkedin::AppLinkedinPost);
+        let file = node.fakes.files.put_for_workspace(owner, "private", mime, "blob".into()).await.unwrap();
+        let error = node.settings(json!({"text":"Launch","media":file.id})).run().await.unwrap_err();
+        assert!(!error.to_string().contains("private"));
+    }
+}
+
 #[tokio::test]
 async fn c03_instagram_and_tiktok_preview_video_without_posting() {
     let instagram = NodeHarness::new(super::instagram::AppInstagramPostReel);

@@ -17,7 +17,6 @@ static MANIFEST: LazyLock<NodeManifest> = LazyLock::new(|| {
     )
     .icon("send")
     .app("tiktok")
-    .external()
     .status(NodeStatus::DryRun)
     .credential(CredentialSpec {
         optional: true,

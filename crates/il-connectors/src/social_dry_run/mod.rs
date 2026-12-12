@@ -26,7 +26,18 @@ pub(super) async fn media(
         .filter(|id| !id.is_empty())
         .or_else(|| input.main().first().and_then(|item| item.files.get(fallback).map(|file| file.id.as_str())));
     match id {
-        Some(id) => ctx.files().get(id).await.map(|(file, _)| Some(file)).map_err(|e| NodeError::Failed(e.to_string())),
+        Some(id) => {
+            let unavailable = |_| NodeError::Failed("Media file unavailable".into());
+            let owner = ctx.files().owner(id).await.map_err(unavailable)?;
+            if owner.is_some_and(|ws| ws != ctx.run.workspace_id) {
+                return Err(NodeError::Failed("Media file unavailable".into()));
+            }
+            let file = ctx.files().reference(id).await.map_err(unavailable)?;
+            if key == "media" && !(file.mime.starts_with("image/") || file.mime.starts_with("video/")) {
+                return Err(NodeError::Failed("Post media must be an image or video".into()));
+            }
+            Ok(Some(file))
+        }
         None if required => Err(NodeError::Failed(format!("{key} file is required"))),
         None => Ok(None),
     }

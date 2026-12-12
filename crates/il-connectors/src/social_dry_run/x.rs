@@ -12,7 +12,6 @@ static MANIFEST: LazyLock<NodeManifest> = LazyLock::new(|| {
     NodeManifest::new("app.x.post", Category::App, "Post (X)", "Previews an X post; needs platform approval to post.")
         .icon("send")
         .app("x")
-        .external()
         .status(NodeStatus::DryRun)
         .credential(CredentialSpec { optional: true, ..cred("x", "x", CredentialKind::OAuth2, "X account", &[]) })
         .settings_schema(json!({

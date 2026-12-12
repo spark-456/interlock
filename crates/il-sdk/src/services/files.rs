@@ -38,6 +38,10 @@ pub trait FileStore: Send + Sync {
     }
     /// Reads a file.
     async fn get(&self, id: &str) -> Result<(FileRef, Bytes), FileError>;
+    /// Gets a preview reference without loading the entire file when supported by the store.
+    async fn reference(&self, id: &str) -> Result<FileRef, FileError> {
+        self.get(id).await.map(|(file, _)| file)
+    }
     /// A local path for child processes such as ffmpeg (copying to a temp file if needed).
     async fn local_path(&self, id: &str) -> Result<std::path::PathBuf, FileError>;
 }
