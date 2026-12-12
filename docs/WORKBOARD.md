@@ -107,6 +107,7 @@ Owner names: `claude-a`, `claude-b`, `codex-1`, `codex-2`, `human` (add more as 
 | 96 | Q43 | Search and filter templates, build the right offline flow after copying a template, and add a social launch workflow | P1 | R01, A01 | claimed | codex-1 | t/Q43-template-discovery | 2026-12-12 23:02 | User priority. Owns template gallery, social launch template, offline template selection and tests. |
 | 97 | Q44 | Fit captions on small videos and preserve exact aspect ratios across social cuts | P1 | M01 | claimed | codex-3 | t/Q44-media | 2026-12-12 23:12 | Owns media caption and resize operations and tests. |
 | 98 | Q45 | Route support inbox replies by confidence and review the same text that is sent and logged | P1 | C03, A01 | claimed | codex-2 | t/Q45-inbox | 2026-12-12 23:18 | Owns inbox template, AI classification confidence, affected previews and end-to-end tests. |
+| 99 | Q46 | Normalize Gmail trigger messages for support workflows | P1 | C03 | claimed | codex-4 | t/Q46-gmail | 2026-12-12 23:20 | Owns Gmail new email trigger and tests for mapping mail fields from provider responses. |
 
 ## Waiting on the owner
 
