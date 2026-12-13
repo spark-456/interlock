@@ -19,6 +19,7 @@
   import { applyPatch, type PatchOp } from '$lib/canvas/jsonPatch';
   import { idleRun, reduceRun, type RunState } from '$lib/canvas/runState';
   import { flowCards, flowEdges, groupViews } from '$lib/canvas/views';
+  import IconButton from '$lib/design/IconButton.svelte';
   import Button from '$lib/design/Button.svelte';
   import Icon from '$lib/design/Icon.svelte';
   import Spinner from '$lib/design/Spinner.svelte';
@@ -49,6 +50,7 @@
   let watched = $state('');
   const pending = new SvelteSet<string>();
   let saving = $state(false);
+  let showActions = $state(false);
   let listView = $state(false);
   const mobile = new MediaQuery('max-width: 767px');
   let sub: { close(): void } | null = null;
@@ -201,6 +203,7 @@
 
   // A test run uses the saved flow, so unsaved edits are saved first.
   async function testRun() {
+    showActions = false;
     if (dirty && !(await save())) return;
     try {
       watch((await api.testRun(flowId)).runId);
@@ -220,6 +223,7 @@
   const updateNode = (n: Node) => flow && change({ ...flow, nodes: flow.nodes.map((m) => (m.id === n.id ? n : m)) });
 
   function keys(e: KeyboardEvent) {
+    if (e.key === 'Escape') showActions = false;
     if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).closest('input, textarea, [contenteditable]')) return;
     const k = e.key.toLowerCase();
     if (k === 'z' || k === 'y') {
@@ -235,8 +239,22 @@
 <svelte:head><title>{flow?.name ?? 'Editor'} · Interlock</title></svelte:head>
 <svelte:window onkeydown={keys} />
 
+{#snippet testButton()}
+  <Button icon="play" size="s" data-tour="test-run" loading={(run.status === 'running' && !pending.size) || saving} disabled={!flow || !!proposal || pending.size > 0} onclick={testRun}>
+    {dirty ? 'Save & test run' : 'Test run'}
+  </Button>
+{/snippet}
+
+{#snippet flowActions()}
+  <Button icon="plus" size="s" data-tour="add-step" aria-pressed={palette === 'add'} onclick={() => { showActions = false; palette = palette === 'add' ? null : 'add'; }}>Add step</Button>
+  <Button icon="sparkle" size="s" data-tour="refine" aria-pressed={asking} onclick={() => { showActions = false; if (asking) closeAsk(); else asking = true; }}>Refine</Button>
+  {#if !mobile.current}{@render testButton()}{/if}
+  <Button size="s" icon="globe" href="/flows/{flowId}/publish">{flow?.kind === 'app' ? 'Connect' : 'Activate'}</Button>
+  <Button variant="primary" size="s" loading={saving} disabled={!dirty || !!proposal} onclick={() => { showActions = false; void save(); }}>Save</Button>
+{/snippet}
+
 <div class="editor">
-  <TopBar title={flow?.name ?? 'Loading…'} crumb={{ href: '/flows', label: 'Flows' }} back="/flows" onmenu={() => (listView = !listView)}>
+  <TopBar title={flow?.name ?? 'Loading…'} crumb={{ href: '/flows', label: 'Flows' }} back="/flows" subtitle={!mobile.current ? undefined : pending.size ? 'Needs review' : run.status === 'succeeded' ? 'Test run passed' : run.status === 'failed' ? 'Test run failed' : dirty ? 'Unsaved changes' : undefined}>
     {#snippet status()}
       {#if pending.size}<StatusPill tone="warning" label="Needs review" size={26} />
       {:else if run.status === 'running'}<StatusPill tone="building" label="Test run" size={26} />
@@ -245,15 +263,22 @@
       {:else if dirty}<StatusPill tone="waiting" label="Unsaved changes" size={26} />{/if}
     {/snippet}
     {#snippet actions()}
-      <Button icon="plus" size="s" data-tour="add-step" aria-pressed={palette === 'add'} onclick={() => (palette = palette === 'add' ? null : 'add')}>Add step</Button>
-      <Button icon="sparkle" size="s" data-tour="refine" aria-pressed={asking} onclick={() => (asking ? closeAsk() : (asking = true))}>Refine</Button>
-      <Button icon="play" size="s" data-tour="test-run" loading={(run.status === 'running' && !pending.size) || saving} disabled={!flow || !!proposal || pending.size > 0} onclick={testRun}>
-        {dirty ? 'Save & test run' : 'Test run'}
-      </Button>
-      <Button size="s" icon="globe" href="/flows/{flowId}/publish">{flow?.kind === 'app' ? 'Connect' : 'Activate'}</Button>
-      <Button variant="primary" size="s" loading={saving} disabled={!dirty || !!proposal} onclick={save}>Save</Button>
+      {#if !mobile.current}
+        {@render flowActions()}
+      {/if}
+    {/snippet}
+    {#snippet mobileActions()}
+      {#if mobile.current}
+        {@render testButton()}
+        <IconButton icon="menu" label="Flow actions" size={44} aria-expanded={showActions} onclick={() => (showActions = !showActions)} />
+      {/if}
     {/snippet}
   </TopBar>
+  {#if mobile.current && showActions}
+    <div class="tools" role="group" aria-label="Flow actions">
+      {@render flowActions()}
+    </div>
+  {/if}
   {#if pending.size}
     <div class="off" role="status">
       <Icon name="info" size={16} />
@@ -345,6 +370,7 @@
 <style>
   .editor { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
   .body { flex: 1 1 auto; min-height: 0; display: flex; }
+  .tools { display: flex; gap: var(--s-2); flex-wrap: wrap; padding: var(--s-2) var(--s-4); background: var(--surface); border-bottom: 1px solid var(--border); }
   .off {
     display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-4); font: var(--t-small);
     background: var(--primary-soft); color: var(--text-2); border-bottom: 1px solid var(--primary-line);

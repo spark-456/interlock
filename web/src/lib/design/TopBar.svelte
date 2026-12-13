@@ -10,6 +10,7 @@
     back,
     status,
     actions,
+    mobileActions,
     onmenu
   }: {
     title: string;
@@ -18,6 +19,7 @@
     back?: string;
     status?: Snippet;
     actions?: Snippet;
+    mobileActions?: Snippet;
     onmenu?: () => void;
   } = $props();
 </script>
@@ -38,6 +40,7 @@
       <span class="mt">{title.replace(/^Building /, '')}</span>
       {#if subtitle}<span class="ms">{subtitle}</span>{/if}
     </div>
+    {@render mobileActions?.()}
     {#if onmenu}<button class="tap" type="button" aria-label="Open menu" onclick={onmenu}><Icon name="menu" size={22} /></button>{/if}
   </div>
 </header>
@@ -56,9 +59,9 @@
   @media (max-width: 767px) {
     .topbar { flex-basis: 60px; height: 60px; padding: 0 8px; }
     .desk { display: none; }
-    .mob { flex: 1; display: flex; align-items: center; gap: 4px; }
+    .mob { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }
     .titles { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 18px; }
-    .mt { font-size: 16px; font-weight: 700; }
+    .mt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 700; }
     .ms { font-size: 12px; color: var(--text-3); }
     .tap {
       width: 44px; height: 44px; border-radius: var(--r-tile); border: 0; background: transparent; color: var(--text);

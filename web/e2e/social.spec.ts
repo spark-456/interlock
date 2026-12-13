@@ -47,6 +47,22 @@ test('Q42 editor and mobile run history show the actual post and copy only its t
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('Q47 mobile editor exposes test, save and publish actions without horizontal scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/flows/flw_promos?speed=60');
+  await expect(page.getByRole('button', { name: 'Test run' })).toBeEnabled();
+  const menu = page.getByRole('button', { name: 'Flow actions' });
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Activate', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: 'Test run' }).click();
+  await expect(page.getByText('Test run passed', { exact: true }).last()).toBeVisible({ timeout: 30_000 });
+});
+
 test('Q42 run keeps sibling approvals separate and excludes requests from other runs', async ({ page }) => {
   const clip = { id: 'file_clip', mime: 'video/mp4', previewUrl: 'https://invalid.example/tracker' };
   const files = { clip_9x16: clip, clip_1x1: { ...clip, id: 'file_clip_square' } };
@@ -93,4 +109,21 @@ test('Q42 recent decisions show exactly the post that was approved', async ({ pa
   const recent = page.getByRole('region', { name: 'Recent decisions' });
   await expect(recent).toContainText('Edited tote announcement');
   await expect(recent).not.toContainText('First draft');
+});
+
+test('Q47 mobile shows the review before the steps and allows cancellation', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const event = { ts: '2026-10-26T09:00:00Z', runId: 'run_fa' };
+  await fixture(page, 'api/approvals', [{
+    id: 'apr_fa', flowId: 'flw_promos', runId: 'run_fa', nodeId: 'n_approve',
+    title: 'Review this post', payload: { post: 'Launch day' }, status: 'pending'
+  }]);
+  await fixture(page, 'streams/runs/run_fa', [
+    { ...event, seq: 1, nodeId: null, type: 'run.started', data: { trigger: 'test', flowId: 'flw_promos' } },
+    { ...event, seq: 2, nodeId: 'n_approve', type: 'node.waiting', data: { approvalId: 'apr_fa' } }
+  ]);
+  await page.goto('/flows/flw_promos/runs/run_fa');
+  await expect(page.getByRole('heading', { name: 'Review this post' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Cancel run' })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
