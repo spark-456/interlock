@@ -116,17 +116,18 @@
 
 <svelte:head><title>{replay ? 'Replay' : 'Run'} · {flow?.name ?? 'Interlock'}</title></svelte:head>
 
+{#snippet runActions()}
+  {#if view.trigger && !replay && (view.status === 'running' || view.status === 'waiting')}
+    <Button size="s" icon="stop" loading={cancelling} onclick={cancel}>Cancel run</Button>
+  {/if}
+{/snippet}
+
 <div class="screen">
-  <TopBar title={replay ? 'Replay' : 'Run'} crumb={{ href: `/flows/${flowId}`, label: flow?.name ?? 'Flow' }} back="/flows/{flowId}">
+  <TopBar actions={runActions} mobileActions={runActions} title={replay ? 'Replay' : 'Run'} crumb={{ href: `/flows/${flowId}`, label: flow?.name ?? 'Flow' }} back="/flows/{flowId}">
     {#snippet status()}<StatusPill tone={RUN[view.status][0]} label={RUN[view.status][1]} size={26} />{/snippet}
-    {#snippet actions()}
-      {#if view.trigger && !replay && (view.status === 'running' || view.status === 'waiting')}
-        <Button size="s" icon="stop" loading={cancelling} onclick={cancel}>Cancel run</Button>
-      {/if}
-    {/snippet}
   </TopBar>
   {#if missing}<p class="missing" role="alert">This run doesn't exist, or it belongs to another workspace.</p>{/if}
-  <div class="body">
+  <div class="body" class:review={!replay && view.approvals.length > 0}>
     <div class="stage">
       {#if flow && mobile.current}
         <div class="list-wrap"><NodeList {groups} onselect={selectStep} /></div>
@@ -236,6 +237,8 @@
   .meta { font: var(--t-small); color: var(--text-3); }
   @media (max-width: 767px) {
     .body { flex-direction: column; overflow-y: auto; }
+    .review aside { order: -1; }
+    .body { padding-bottom: var(--tabbar); }
     .stage { flex: none; overflow: visible; }
     aside { width: auto; border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
   }
