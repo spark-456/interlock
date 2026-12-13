@@ -1,7 +1,7 @@
 <script lang="ts">
   // NodeCard (DESIGN.md anatomy): 264 px; header = 32 px tile + title + type; body = stat rows;
   // footer = StatusPill. Pop shadow; hover lifts 2 px, selected 3 px + ring, dragging 6 px + tilt.
-  import { Handle, Position, type Node, type NodeProps } from '@xyflow/svelte';
+  import type { Snippet } from 'svelte';
   import AppTile from '$lib/design/AppTile.svelte';
   import Icon from '$lib/design/Icon.svelte';
   import StatusPill, { type PillTone } from '$lib/design/StatusPill.svelte';
@@ -9,9 +9,12 @@
   import { NODE_WIDTH, nodeHeight } from './geometry';
   import { pillLabel, type CardView } from './types';
 
-  let { data, selected = false, dragging = false, isConnectable = false }: NodeProps<Node<{ card: CardView }, 'card'>> =
-    $props();
-  const card = $derived(data.card);
+  let { card, selected = false, dragging = false, children }: {
+    card: CardView;
+    selected?: boolean;
+    dragging?: boolean;
+    children?: Snippet;
+  } = $props();
   const vars = $derived(toneVars(card.tone));
   const tone = $derived<PillTone>(card.status);
   const mono = $derived(card.tone === 'tool');
@@ -51,10 +54,7 @@
     </div>
   {/if}
   <div class="foot"><StatusPill {tone} label={pillLabel(card)} /></div>
-  <Handle type="target" position={Position.Left} class="il-handle {card.showIn ? '' : 'hidden'}" isConnectable={isConnectable && card.showIn} />
-  <Handle type="source" position={Position.Right} class="il-handle {card.showOut ? '' : 'hidden'}" isConnectable={isConnectable && card.showOut} />
-  <Handle type="source" id="bottom" position={Position.Bottom} class="il-handle hidden" isConnectable={false} />
-  <Handle type="target" id="top" position={Position.Top} class="il-handle hidden" isConnectable={false} />
+  {@render children?.()}
 </div>
 
 <style>

@@ -20,7 +20,7 @@
   import CanvasToolbar, { type EditTools } from './CanvasToolbar.svelte';
   import FlowEdge from './FlowEdge.svelte';
   import Focus from './Focus.svelte';
-  import NodeCard from './NodeCard.svelte';
+  import FlowNode from './FlowNode.svelte';
   import { toneVars } from './categories';
   import { MAX_ZOOM, MIN_ZOOM, NODE_WIDTH, nodeHeight, type ColumnLabel } from './geometry';
   import type { CardView, EdgeView } from './types';
@@ -59,7 +59,7 @@
     ondropnode?: (typeId: string, at: { x: number; y: number }) => void;
   } = $props();
 
-  const nodeTypes = { card: NodeCard };
+  const nodeTypes = { card: FlowNode };
   const edgeTypes = { flow: FlowEdge };
 
   let nodes = $state.raw<CardNode[]>([]);

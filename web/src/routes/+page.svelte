@@ -58,7 +58,7 @@
     <ul class="checks">
       {#each ['About two minutes per build', 'Tested before it goes live', 'No code, no model picking'] as c (c)}<li><Icon name="check" size={14} /> {c}</li>{/each}
     </ul>
-    <!-- Loaded after the first paint: the canvas library is most of the page's weight. -->
+    <!-- Load the recorded preview separately from the page content. -->
     {#await import('./HeroCanvas.svelte')}<div class="hero-slot"></div>{:then m}<m.default />{/await}
   </section>
 
